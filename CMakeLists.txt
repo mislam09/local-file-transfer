@@ -34,6 +34,7 @@ add_library(lft_core STATIC
   src/base/cancel.cpp
   src/base/error.cpp
   src/base/files.cpp
+  src/base/flush.cpp
   src/base/text.cpp
   src/cli/arguments.cpp
   src/cli/commands.cpp

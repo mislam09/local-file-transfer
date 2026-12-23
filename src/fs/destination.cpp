@@ -278,14 +278,4 @@ std::uint64_t Destination::free_space() const {
   return static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize;
 }
 
-void Destination::flush() const {
-#ifdef __APPLE__
-  // One full flush makes everything written before it durable.
-  if (::fcntl(root_.get(), F_FULLFSYNC) == 0) return;
-  ::fsync(root_.get());
-#else
-  ::syncfs(root_.get());
-#endif
-}
-
 }  // namespace lft

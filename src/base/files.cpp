@@ -71,13 +71,4 @@ std::optional<FileLock> FileLock::try_lock(int directory_fd, const char* name) {
   return FileLock(std::move(fd));
 }
 
-bool flush_file(int fd) {
-#ifdef F_BARRIERFSYNC
-  // On macOS fsync() does not order writes inside the drive. The barrier does, and unlike
-  // F_FULLFSYNC it does not wait for the drive to empty its cache.
-  if (::fcntl(fd, F_BARRIERFSYNC) == 0) return true;
-#endif
-  return ::fsync(fd) == 0;
-}
-
 }  // namespace lft

@@ -33,5 +33,8 @@ class FileLock {
 
 // Flushes a file's data so that it cannot be lost while a later rename survives.
 bool flush_file(int fd);
+// Makes everything durable that was written to the file system of an open directory, as far as the
+// system allows.
+void flush_file_system(int directory_fd);
 
 }  // namespace lft

@@ -72,7 +72,7 @@ class Destination {
   int state_fd() const { return state_.get(); }
 
   // Makes completed renames durable.
-  void flush() const;
+  void flush() const { flush_file_system(root_.get()); }
 
  private:
   UniqueFd step_into(int parent, const std::string& name, mode_t mode) const;
