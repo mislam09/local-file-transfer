@@ -8,6 +8,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 
 #include <algorithm>
@@ -23,6 +24,8 @@ namespace lft {
 namespace {
 
 constexpr std::size_t kReadBuffer = 64 * 1024;
+// How often a blocked write looks for signs of life.
+constexpr std::chrono::milliseconds kWritePause{1000};
 
 #ifdef MSG_NOSIGNAL
 constexpr int kSendFlags = MSG_NOSIGNAL;
@@ -154,20 +157,33 @@ Socket Socket::connect(const Endpoint& endpoint, std::chrono::milliseconds timeo
 }
 
 void Socket::wait(short events) {
-  const auto idle_deadline = Clock::now() + idle_timeout_;
-  const auto deadline = deadline_ ? std::min(*deadline_, idle_deadline) : idle_deadline;
+  auto idle_deadline = Clock::now() + idle_timeout_;
+  int unread = unread_bytes();
   for (;;) {
     cancel_->check();
+    // A peer that is too busy to read can still send keep-alives. They pile up unread while this
+    // side waits to write, and more of them shows that the peer is alive.
+    if (const int now_unread = unread_bytes(); now_unread > unread) {
+      unread = now_unread;
+      idle_deadline = Clock::now() + idle_timeout_;
+    }
+    const auto deadline = deadline_ ? std::min(*deadline_, idle_deadline) : idle_deadline;
     const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
     if (left.count() <= 0) {
       throw Error(ErrorKind::network, "the connection to " + peer_address_ + " timed out");
     }
     std::array<pollfd, 2> fds = {pollfd{fd_.get(), events, 0}, pollfd{cancel_->fd(), POLLIN, 0}};
-    const int ready = ::poll(fds.data(), fds.size(), static_cast<int>(left.count()));
+    const auto pause = events == POLLOUT ? std::min(left, kWritePause) : left;
+    const int ready = ::poll(fds.data(), fds.size(), static_cast<int>(pause.count()));
     if (ready < 0 && errno != EINTR) throw_errno(ErrorKind::network, "poll failed");
     // POLLHUP and POLLERR also end the wait: the following read or write reports the cause.
     if (ready > 0 && fds[0].revents != 0) return;
   }
+}
+
+int Socket::unread_bytes() const {
+  int count = 0;
+  return ::ioctl(fd_.get(), FIONREAD, &count) == 0 ? count : 0;
 }
 
 std::size_t Socket::read_some(MutableBytes out) {

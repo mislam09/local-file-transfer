@@ -25,8 +25,6 @@ namespace lft {
 namespace {
 
 constexpr auto kConnectTimeout = std::chrono::seconds(10);
-// The receiver flushes its disk before it confirms the end of a transfer.
-constexpr auto kFinishTimeout = std::chrono::minutes(5);
 constexpr auto kFirstBackoff = std::chrono::milliseconds(250);
 constexpr auto kMaxBackoff = std::chrono::milliseconds(4000);
 // Small files are offered ahead of time so that each one does not cost a round trip. Large ones are
@@ -256,7 +254,6 @@ class Stream {
       }
     }
     send_last_message(channel(), Finish{});
-    channel().socket().set_idle_timeout(kFinishTimeout);
     expect_message<Finished>(channel());
     if (!channel().received_last()) {
       throw Error(ErrorKind::protocol, "the peer did not end the stream");

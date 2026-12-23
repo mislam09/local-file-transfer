@@ -25,13 +25,18 @@ target_include_directories(lft_unit_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR})
 target_link_libraries(lft_unit_tests PRIVATE lft_core)
 add_test(NAME unit COMMAND lft_unit_tests)
 
+# The program on a slow disk: this source replaces base/flush.cpp from the library.
+add_executable(lft_slow_disk ${PROJECT_SOURCE_DIR}/src/main.cpp e2e/slow_flush.cpp)
+target_link_libraries(lft_slow_disk PRIVATE lft_core)
+
 find_package(Python3 3.9 COMPONENTS Interpreter)
 if(Python3_FOUND)
-  foreach(suite transfer pairing recovery faults disk)
+  foreach(suite transfer pairing recovery faults disk slow_disk)
     add_test(NAME e2e_${suite}
              COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_${suite}.py)
     set_tests_properties(e2e_${suite} PROPERTIES
-      ENVIRONMENT "LFT_BINARY=$<TARGET_FILE:lft>" TIMEOUT 600)
+      ENVIRONMENT "LFT_BINARY=$<TARGET_FILE:lft>;LFT_SLOW_BINARY=$<TARGET_FILE:lft_slow_disk>"
+      TIMEOUT 600)
   endforeach()
   # Both look for free ports in the same range without being able to retry.
   set_tests_properties(unit e2e_pairing PROPERTIES RESOURCE_LOCK ports)

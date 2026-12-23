@@ -68,8 +68,10 @@ and it starts from zero. After the data it sends the digest of the whole file, a
 and time are still those that it offered. If they are not, it tells the receiver to drop the data
 and tries the file again, at most three times.
 
-A side that hashes or waits sends a keep-alive every two seconds. A side that hears nothing for 30
-seconds (`--timeout`) closes the connection.
+A side that hashes or waits sends a keep-alive every two seconds. The receiver does so from a
+separate thread, because a slow disk can take minutes for one flush. A side that hears nothing for
+30 seconds (`--timeout`) closes the connection. A sender that cannot write because the receiver does
+not read counts the keep-alives that arrive meanwhile.
 
 The sender replaces a lost connection until it has spent 30 seconds (`--retry`) without one. The
 clock starts at the loss and goes back to zero when any stream finishes a file or gets further in one
@@ -97,8 +99,9 @@ receiver flushes the file system before it confirms.
 
 Only one connection at a time may work on a file. When a sender reconnects, the receiver may still
 be waiting on the old connection. An offer from the same transfer closes that connection, waits until
-it has saved its state, and only then looks at the file. An offer from another transfer waits for a
-while and then fails.
+it has saved its state, however long the disk takes, and only then looks at the file. The same holds
+for a new transfer when the old connection is gone. If the old one still works, the new offer fails
+after 10 seconds.
 
 ## Paths
 

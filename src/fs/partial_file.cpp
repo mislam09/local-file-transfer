@@ -16,8 +16,9 @@
 namespace lft {
 namespace {
 
-// Flushing now and then keeps the final flush short even on slow disks.
-constexpr std::uint64_t kFlushInterval = 256 * 1024 * 1024;
+// Flushing now and then limits how long a flush can take on a slow disk. Nothing else can happen on
+// the connection meanwhile, and after a loss the sender has to wait for it.
+constexpr std::uint64_t kFlushInterval = 64 * 1024 * 1024;
 
 constexpr std::size_t kCheck = 8;
 using JournalHeader = std::array<std::uint8_t, 8 + 8 + 8 + kCheck>;

@@ -12,7 +12,7 @@
 #include "base/error.h"
 #include "base/text.h"
 #include "fs/hash_file.h"
-#include "transfer/heartbeat.h"
+#include "transfer/outgoing.h"
 
 namespace lft {
 namespace {
@@ -45,7 +45,7 @@ class IncomingSession {
         channel_(session.channel),
         peer_key_(session.peer_key),
         peer_name_(peer_name),
-        heartbeat_(channel_) {}
+        outgoing_(channel_) {}
 
   ~IncomingSession() {
     while (!incoming_.empty()) drop(incoming_.begin()->first);
@@ -58,9 +58,11 @@ class IncomingSession {
     transfer_ = receiver_.join_transfer(peer_key_, peer_name_, begin_);
     if (!transfer_) return;
     const ConnectionCount count(transfer_->connections);
-    send_message(channel_, Ready{});
+    outgoing_.send(Ready{});
     while (!finished_) {
+      outgoing_.set_busy(false);
       const Message message = receive_message(channel_);
+      outgoing_.set_busy(true);
       std::visit(Overloaded{
                      [&](const Offer& m) { on_offer(m); },
                      [&](const Compared& m) { on_compared(m); },
@@ -105,7 +107,7 @@ class IncomingSession {
   std::function<void()> tick() {
     return [this] {
       receiver_.stop_.check();
-      heartbeat_.tick();
+      outgoing_.check();
     };
   }
 
@@ -137,7 +139,7 @@ class IncomingSession {
     }
     const Result result{offer.index, status, std::move(reason)};
     if (!repeated) receiver_.events_.file_finished(offer, result);
-    send_message(channel_, result);
+    outgoing_.send(result);
   }
 
   void count_result(EntryKind kind, const IncomingTransfer::Counted& result, int change) {
@@ -201,7 +203,7 @@ class IncomingSession {
 
   void consider_file(const Offer& offer) {
     auto claim = receiver_.active_files_.claim(partial_key(peer_key_, offer.path), begin_.transfer,
-                                               channel_.socket());
+                                               outgoing_, tick());
     if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
     Incoming incoming(offer, std::move(claim));
 
@@ -216,7 +218,7 @@ class IncomingSession {
       // Same size but another time: often the same file copied by other means. Both sides read
       // their copy at the same time.
       const UniqueFd fd = receiver_.destination_.open_existing(location);
-      send_message(channel_, Decision{offer.index, Action::compare, 0, {}});
+      outgoing_.send(Decision{offer.index, Action::compare, 0, {}});
       incoming.awaiting_comparison = true;
       incoming.existing = existing;
       incoming.existing_digest = digest_of(fd.get(), offer.size);
@@ -285,7 +287,7 @@ class IncomingSession {
                                      format_size(available) + " free");
     }
     incoming_.emplace(decision.index, std::move(incoming));
-    send_message(channel_, decision);
+    outgoing_.send(decision);
   }
 
   void open_partial(Incoming& incoming) {
@@ -404,7 +406,7 @@ class IncomingSession {
       receiver_.destination_.flush();
       receiver_.finish_transfer(peer_key_, begin_.transfer);
     }
-    send_last_message(channel_, Finished{});
+    outgoing_.send_last(Finished{});
     finished_ = true;
   }
 
@@ -412,7 +414,7 @@ class IncomingSession {
   SecureChannel& channel_;
   const DeviceKey peer_key_;
   const std::string peer_name_;
-  Heartbeat heartbeat_;
+  Outgoing outgoing_;
   Begin begin_{};
   std::shared_ptr<IncomingTransfer> transfer_;
   HashThread hash_thread_;  // shared by the partial files, so it has to outlive them

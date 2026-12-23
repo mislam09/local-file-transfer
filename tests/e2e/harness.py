@@ -81,15 +81,16 @@ class Device:
     def __init__(self, base, name):
         self.config = Path(base) / f"config-{name}"
         self.name = name
+        self.binary = BINARY
         self.environment = {**os.environ, "LFT_CONFIG_DIR": str(self.config)}
         self.id = self.run("id", "--name", name).stdout.splitlines()[1]
 
     def run(self, *arguments, timeout=120, **options):
-        return subprocess.run([BINARY, *map(str, arguments)], env=self.environment, text=True,
+        return subprocess.run([self.binary, *map(str, arguments)], env=self.environment, text=True,
                               capture_output=True, timeout=timeout, **options)
 
     def start(self, *arguments, **options):
-        return subprocess.Popen([BINARY, *map(str, arguments)], env=self.environment, text=True,
+        return subprocess.Popen([self.binary, *map(str, arguments)], env=self.environment, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
 
     def trust(self, other, address=None):

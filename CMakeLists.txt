@@ -55,6 +55,7 @@ add_library(lft_core STATIC
   src/proto/messages.cpp
   src/transfer/active_files.cpp
   src/transfer/authorise.cpp
+  src/transfer/outgoing.cpp
   src/transfer/rate_limiter.cpp
   src/transfer/receiver.cpp
   src/transfer/sender.cpp)

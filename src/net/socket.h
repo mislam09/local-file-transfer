@@ -57,6 +57,7 @@ class Socket {
  private:
   std::size_t read_some(MutableBytes out);
   void wait(short events);
+  int unread_bytes() const;
 
   UniqueFd fd_;
   std::string peer_address_;
