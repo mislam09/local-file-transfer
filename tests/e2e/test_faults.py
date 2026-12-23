@@ -131,8 +131,11 @@ class Network(TransferTest):
         """The time limit for reconnecting starts at the loss, however long the file took so far."""
         write_random(self.source / "f", 40_000_000)
         proxy = self.proxied([Fault(cut_after=2.5)])
-        result = self.send(proxy, "--limit", "10M", "--retry", "1")
-        self.assertEqual(result.stderr.count("Reconnecting"), 1)
+        result = self.send(proxy, "--limit", "10M", "--retry", "1", "--json")
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual(sum(e["event"] == "reconnecting" for e in events), 1)
+        progress = [e["bytes_done"] for e in events if e["event"] == "progress"]
+        self.assertEqual(progress, sorted(progress))
         self.assert_same_tree()
 
     def test_a_cut_of_the_idle_primary_connection_is_repaired(self):
