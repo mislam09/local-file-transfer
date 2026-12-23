@@ -79,6 +79,11 @@ than before. A link that always breaks at the same point is therefore given up. 
 the same, so the receiver can tell that an entry is offered again because its result was lost, and
 counts it once.
 
+The last message can get lost as well. The sender then comes back to a transfer that is over, and the
+receiver, which remembers the latest 256, only confirms the end again. For this, `receive --once`
+stays for one second after the sender has closed the connection, or for up to 70 seconds if the
+connection broke instead.
+
 ## Storage
 
 Data goes to `.lft-partial/<key>.part` in the destination. The key is a hash of the sender's device

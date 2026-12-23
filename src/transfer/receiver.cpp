@@ -23,6 +23,10 @@ constexpr std::ptrdiff_t kMaxPending = 16;
 constexpr std::size_t kMaxRememberedTransfers = 256;
 // Lost connections leave their recent results behind. This only limits memory.
 constexpr std::size_t kMaxRecentResults = 4096;
+// With `once`, a sender that missed the last message can still come back for it. If its connection
+// was cut, it does so at once. If the link went silent, it first has to notice that.
+constexpr auto kStayAfterClose = std::chrono::seconds(1);
+constexpr auto kStayAfterLoss = std::chrono::seconds(70);
 constexpr const char* kEntryTaken =
     "the destination stores another file of this transfer under this name";
 
@@ -190,7 +194,8 @@ class IncomingSession {
   }
 
   void on_offer(const Offer& offer) {
-    if (incoming_.size() >= kMaxOutstandingOffers || incoming_.contains(offer.index)) {
+    if (transfer_->repeated || incoming_.size() >= kMaxOutstandingOffers ||
+        incoming_.contains(offer.index)) {
       out_of_order();
     }
     if (const auto reason = reject_path(offer.path, receiver_.options_.path_rules)) {
@@ -423,12 +428,16 @@ class IncomingSession {
 
   void on_finish() {
     if (!channel_.received_last() || current_ || !incoming_.empty()) out_of_order();
-    if (begin_.primary) {
+    if (begin_.primary && !transfer_->repeated) {
       receiver_.destination_.flush();
       receiver_.finish_transfer(peer_key_, begin_.transfer);
     }
     outgoing_.send_last(Finished{});
     finished_ = true;
+    if (begin_.primary && receiver_.options_.once) {
+      channel_.socket().wait_for_close();
+      receiver_.sender_left();
+    }
   }
 
   Receiver& receiver_;
@@ -492,7 +501,7 @@ Receiver::~Receiver() {
 
 bool Receiver::run() {
   events_.listening(listener_.port(), sweep_partial_files(destination_));
-  while (!cancel_.requested() && !once_done_) {
+  while (!cancel_.requested() && Socket::Clock::now() < once_leave_.load()) {
     auto socket = listener_.accept(std::chrono::milliseconds(250), stop_);
     reap_connections(false);
     if (socket) add_connection(std::move(*socket));
@@ -578,6 +587,12 @@ std::shared_ptr<IncomingTransfer> Receiver::join_transfer(const DeviceKey& peer,
   // Only the primary connection opens a transfer. Another one can arrive late, when the transfer is
   // over, or early, when this program was restarted; the sender then tries again if it needs to.
   if (!begin.primary && !transfers_.contains(key)) return nullptr;
+  if (std::ranges::find(finished_, key) != finished_.end()) {
+    auto again = std::make_shared<IncomingTransfer>();
+    again->repeated = true;
+    return again;
+  }
+  if (once_done_ && !transfers_.contains(key)) return nullptr;
   auto& transfer = transfers_[key];
   if (!transfer) {
     transfer = std::make_shared<IncomingTransfer>();
@@ -600,15 +615,20 @@ void Receiver::finish_transfer(const DeviceKey& peer, const TransferId& id) {
   {
     const std::lock_guard lock(transfers_mutex_);
     auto node = transfers_.extract({peer, id});
-    if (node.empty()) throw Error(ErrorKind::protocol, "the peer finished a transfer twice");
+    if (node.empty()) return;  // the sender came back during the final flush, and that was faster
     transfer = std::move(node.mapped());
+    finished_.push_back(node.key());
+    if (finished_.size() > kMaxRememberedTransfers) finished_.pop_front();
   }
   events_.transfer_finished(*transfer);
   if (options_.once) {
     // Another transfer that is already running may still finish after this one.
     if (transfer->refused > 0) once_failed_ = true;
     once_done_ = true;
+    once_leave_ = Socket::Clock::now() + kStayAfterLoss;
   }
 }
+
+void Receiver::sender_left() { once_leave_ = Socket::Clock::now() + kStayAfterClose; }
 
 }  // namespace lft

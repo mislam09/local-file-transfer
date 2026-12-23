@@ -18,14 +18,20 @@ class Fault:
     """What happens to one connection.
 
     Positions count the bytes from sender to receiver; `cut_after` is a time in seconds.
+    `lose_answer=(position, n)` stops at the nth answer of the receiver after that position. The
+    connection is then cut, or with `silently` it stays open.
     """
 
-    def __init__(self, cut_at=None, cut_after=None, flip_at=None, stall_at=None, fragment=False):
+    def __init__(self, cut_at=None, cut_after=None, flip_at=None, stall_at=None, fragment=False,
+                 lose_answer=None, silently=False):
         self.cut_at = cut_at
         self.cut_after = cut_after
         self.flip_at = flip_at
         self.stall_at = stall_at
         self.fragment = fragment
+        self.lose_answer = lose_answer
+        self.silently = silently
+        self.received = 0
 
 
 class Proxy:
@@ -61,8 +67,9 @@ class Proxy:
             except OSError:
                 client.close()
                 continue
-            for arguments in ((client, server, fault), (server, client, Fault())):
-                threading.Thread(target=self._pump, args=arguments, daemon=True).start()
+            for pump, arguments in ((self._pump, (client, server, fault)),
+                                    (self._pump_back, (server, client, fault))):
+                threading.Thread(target=pump, args=arguments, daemon=True).start()
             if fault.cut_after is not None:
                 timer = threading.Timer(fault.cut_after, self._cut, args=(client, server))
                 timer.daemon = True
@@ -83,7 +90,7 @@ class Proxy:
                 data = bytearray(source.recv(65536))
                 if not data:
                     break
-                end = position + len(data)
+                end = fault.received = position + len(data)
                 if fault.flip_at is not None and position <= fault.flip_at < end:
                     data[fault.flip_at - position] ^= 0x10
                 if fault.stall_at is not None and end > fault.stall_at:
@@ -98,6 +105,22 @@ class Proxy:
                 else:
                     sink.sendall(data)
                 position = end
+        except OSError:
+            pass
+        self._cut(source, sink)
+        source.close()
+
+    def _pump_back(self, source, sink, fault):
+        answers = 0
+        try:
+            while data := source.recv(65536):
+                if fault.lose_answer and fault.received > fault.lose_answer[0]:
+                    answers += 1
+                    if answers == fault.lose_answer[1]:
+                        if fault.silently:
+                            self.closing.wait()
+                        break
+                sink.sendall(data)
         except OSError:
             pass
         self._cut(source, sink)
@@ -147,6 +170,28 @@ class Network(TransferTest):
         # The first pause of a quarter of a second is never the last one.
         self.assertGreaterEqual(result.stderr.count("Reconnecting"), 8)
         self.assert_same_tree()
+
+    def lose_the_last_message(self, *receive_options, silently=False):
+        """Everything has arrived by then. Nobody may report a failure or a second transfer."""
+        write_random(self.source / "f", 1_000_000)
+        # The first answer after the data is the result of the file.
+        fault = Fault(lose_answer=(1_000_000, 2), silently=silently)
+        proxy = self.proxied([fault], "--timeout", "5", *receive_options)
+        self.send(proxy, "--timeout", "5")
+        self.assertEqual(proxy.connections, 2)
+        self.assertEqual(self.live.stop() if not receive_options else self.live.wait(), 0)
+        self.assertEqual(len(self.live.of_type("transfer_started")), 1)
+        self.assertEqual(len(self.live.of_type("transfer_finished")), 1)
+        self.assert_same_tree()
+
+    def test_a_connection_cut_before_the_last_message(self):
+        self.lose_the_last_message()
+
+    def test_a_connection_cut_before_the_last_message_of_a_single_transfer(self):
+        self.lose_the_last_message("--once")
+
+    def test_a_connection_silent_before_the_last_message_of_a_single_transfer(self):
+        self.lose_the_last_message("--once", silently=True)
 
     def test_a_cut_of_the_idle_primary_connection_is_repaired(self):
         """One connection has nothing left to send while another one is busy with a large file."""

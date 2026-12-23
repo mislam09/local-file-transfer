@@ -229,6 +229,21 @@ void Socket::write_all(Bytes data) {
   }
 }
 
+void Socket::wait_for_close() {
+  std::uint8_t byte = 0;
+  while (buffer_begin_ == buffer_end_) {
+    const ssize_t count = ::recv(fd_.get(), &byte, 1, 0);
+    if (count == 0) return;
+    if (count > 0) break;
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      wait(POLLIN);
+    } else if (errno != EINTR) {
+      throw_errno(ErrorKind::network, "lost the connection to " + peer_address_);
+    }
+  }
+  throw Error(ErrorKind::protocol, "the peer sent data after the end");
+}
+
 bool Socket::readable_now() {
   if (buffer_begin_ != buffer_end_) return true;
   pollfd fd{fd_.get(), POLLIN, 0};

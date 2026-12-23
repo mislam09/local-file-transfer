@@ -301,6 +301,22 @@ TEST_CASE("the progress does not fall when a connection is replaced") {
   CHECK(target.events.bytes_shown.load() == kBlock.size());
 }
 
+TEST_CASE("a sender that comes back after the end only gets the last message again") {
+  LiveReceiver target;
+  Attack first(target);
+  send_last_message(first.session.channel, Finish{});
+  wait_until([&] { return target.events.finished == 1; });
+
+  Attack second(target, true, first.id);
+  send_last_message(second.session.channel, Finish{});
+  expect_message<Finished>(second.session.channel);
+  CHECK(target.events.finished.load() == 1);
+
+  Attack third(target, true, first.id);
+  third.send(Offer{0, EntryKind::file, 0644, 1, 0, "late"});
+  CHECK(third.is_cut_off());
+}
+
 TEST_CASE("an entry that is offered again counts with its latest result") {
   LiveReceiver target;
   const auto file = target.directory / "in" / "f";

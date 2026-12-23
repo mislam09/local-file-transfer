@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <list>
 #include <map>
@@ -48,6 +49,8 @@ struct IncomingTransfer {
   // offers the file again and the part that was kept has been checked. For showing the progress;
   // only the thread that calls ReceiveEvents::progress() uses it.
   std::uint64_t bytes_shown = 0;
+  // Set when the sender comes back to a transfer that is over, because it missed the last message.
+  bool repeated = false;
 
   // The latest results of each connection. If it breaks, the sender may not have seen them and
   // offers those entries again. They must not count twice.
@@ -100,6 +103,8 @@ class Receiver {
   std::shared_ptr<IncomingTransfer> join_transfer(const DeviceKey& peer, const std::string& name,
                                                   const Begin& begin);
   void finish_transfer(const DeviceKey& peer, const TransferId& id);
+  // The sender of a finished transfer has closed its connection as intended.
+  void sender_left();
 
   const ReceiveOptions options_;
   const Identity& identity_;
@@ -114,10 +119,12 @@ class Receiver {
   ActiveFiles active_files_;
   std::mutex publish_mutex_;    // makes "check what exists, then rename" one step
   std::mutex approval_mutex_;   // one question at a time
-  std::mutex transfers_mutex_;  // guards transfers_
+  std::mutex transfers_mutex_;  // guards transfers_ and finished_
   std::map<TransferKey, std::shared_ptr<IncomingTransfer>> transfers_;
+  std::deque<TransferKey> finished_;  // the latest ones
   std::atomic<bool> once_done_ = false;
   std::atomic<bool> once_failed_ = false;
+  std::atomic<Socket::Clock::time_point> once_leave_ = Socket::Clock::time_point::max();
   std::list<Connection> connections_;
 };
 

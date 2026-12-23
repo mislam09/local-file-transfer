@@ -39,6 +39,10 @@ class Socket {
   void read_exact(MutableBytes out);
   void write_all(Bytes data);
 
+  // Returns when the peer has closed the connection in an orderly way. Throws when it breaks, stays
+  // open for longer than the idle timeout, or brings more data.
+  void wait_for_close();
+
   // True when a read would not block, including at end of stream.
   bool readable_now();
 
