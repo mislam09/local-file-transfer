@@ -34,7 +34,7 @@ ExchangeKey parse_hello(const Hello& hello, const std::string& peer) {
   if (!std::ranges::equal(std::span(hello).first<kMagic.size()>(), kMagic)) {
     throw Error(ErrorKind::protocol, peer + " is not running lft");
   }
-  const unsigned version = hello[4] << 8 | hello[5];
+  const unsigned version = unsigned{hello[4]} << 8 | hello[5];
   if (version != kProtocolVersion) {
     throw Error(ErrorKind::protocol, peer + " speaks protocol version " + std::to_string(version) +
                                          ", this program speaks version " +

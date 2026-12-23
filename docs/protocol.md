@@ -54,7 +54,7 @@ in front of both users. Both keys are stored only after both users have confirme
 ## Files
 
 The sender offers a path, size, modification time and permission bits. It offers up to 32 files or
-4 MB ahead, so small files do not cost a round trip each. The receiver answers with one of:
+4 MiB ahead, so small files do not cost a round trip each. The receiver answers with one of:
 
 - *send from offset N*, with the digest of the N bytes it already has,
 - *compare*, with the digest of an existing file of the same size,

@@ -11,7 +11,8 @@ add_executable(lft_unit_tests
   unit/arguments_test.cpp
   unit/destination_test.cpp
   unit/handshake_test.cpp
-  unit/hostile_peer_test.cpp
+  unit/hostile_receiver_test.cpp
+  unit/hostile_sender_test.cpp
   unit/identity_test.cpp
   unit/messages_test.cpp
   unit/partial_file_test.cpp
