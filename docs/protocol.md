@@ -83,8 +83,13 @@ point back.
 A finished file is checked against the sender's digest, given its permissions and time, flushed
 (`fsync`, or `F_BARRIERFSYNC` on macOS), and renamed to its final name. Without `--replace` the
 rename itself refuses to overwrite. FAT and exFAT have no such rename; there the receiver checks
-first and then renames, which leaves a tiny gap for other programs. At the end of a transfer the receiver flushes the file system
-before it confirms.
+first and then renames, which leaves a tiny gap for other programs. At the end of a transfer the
+receiver flushes the file system before it confirms.
+
+Only one connection at a time may work on a file. When a sender reconnects, the receiver may still
+be waiting on the old connection. An offer from the same transfer closes that connection, waits until
+it has saved its state, and only then looks at the file. An offer from another transfer waits for a
+while and then fails.
 
 ## Paths
 
