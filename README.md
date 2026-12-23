@@ -14,8 +14,14 @@ It runs on macOS and Linux. Windows is not supported.
 
 ## Quick start
 
-You need CMake 3.24 or later, a C++20 compiler and, preferably, libsodium. If libsodium is not
-installed, the build downloads and compiles a pinned release, which needs `make`.
+The [releases page](https://github.com/mislam09/local-file-transfer/releases) has packages for Linux
+(x86-64 and arm64, with glibc 2.35 or later) and macOS 15 or later (Intel and Apple silicon). They
+need no other software. The macOS program is not notarised, so if you download it with a browser,
+run `xattr -d com.apple.quarantine lft` once.
+
+To build it yourself you need CMake 3.24 or later, a C++20 compiler (GCC 11 or later, or a current
+Clang) and, preferably, libsodium. If libsodium is not installed, the build downloads and compiles a
+pinned release, which needs `make`.
 
 ```
 # macOS:          brew install cmake ninja libsodium
@@ -184,9 +190,9 @@ ctest --test-dir build --output-on-failure -j 4
 This takes about a minute and needs Python 3.9 or later. The end-to-end tests run real processes:
 they kill the sender and the receiver with `SIGKILL` at random moments and check every published
 file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, fill up
-a small disk and write to a FAT drive. CI runs all of this on Linux (x86-64, arm64) and macOS (Intel,
-Apple silicon). It also runs the tests under AddressSanitizer, UndefinedBehaviorSanitizer and
-ThreadSanitizer, and fuzzes the message decoder and the path rules.
+a small disk and write to FAT and HFS+ drives (HFS+ only on macOS). CI runs all of this on Linux
+(x86-64, arm64) and macOS (Intel, Apple silicon). It also runs the tests under AddressSanitizer,
+UndefinedBehaviorSanitizer and ThreadSanitizer, and fuzzes the message decoder and the path rules.
 
 ## Licence
 
