@@ -157,6 +157,8 @@ Digest PartialFile::digest() {
 }
 
 void PartialFile::append(Bytes data) {
+  // Hashing starts first to overlap with the write. If the write fails, the digest is ahead of the
+  // file and the last checkpoint will not match, which costs one interval when resuming.
   hash_thread_.update(hasher_, data);
   write_at(data_.get(), data, length_);
   length_ += data.size();
