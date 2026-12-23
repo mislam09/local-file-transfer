@@ -571,8 +571,8 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
       // When a connection is lost, its files fall back to what the receiver has kept, which is not
       // known before the next offer. Showing zero until then would look as if all was lost.
       bytes_shown = std::max(bytes_shown, std::min(job.bytes_done.load(), job.bytes_total));
-      events.progress({job.files_done, tree.files.size(), bytes_shown, job.bytes_total,
-                       job.bytes_transferred});
+      events.progress(
+          {job.files_done, tree.files.size(), bytes_shown, job.bytes_total, job.bytes_transferred});
     }
   }
   primary_thread.join();

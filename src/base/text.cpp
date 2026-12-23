@@ -47,8 +47,8 @@ bool is_unsafe_to_print(char32_t c) {
          (c >= 0x2066 && c <= 0x2069);           // bidi isolates
 }
 
-// Unicode's Default_Ignorable_Code_Point and White_Space properties without the ordinary space,
-// the annotation marks and the empty braille pattern.
+// Everything with Unicode's Default_Ignorable_Code_Point or White_Space property except the
+// ordinary space. The annotation marks and the empty braille pattern are added.
 constexpr auto kInvisible = std::to_array<std::pair<char32_t, char32_t>>(
     {{0x0009, 0x000D},   {0x0085, 0x0085},   {0x00A0, 0x00A0},  {0x00AD, 0x00AD}, {0x034F, 0x034F},
      {0x061C, 0x061C},   {0x115F, 0x1160},   {0x1680, 0x1680},  {0x17B4, 0x17B5}, {0x180B, 0x180F},

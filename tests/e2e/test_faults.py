@@ -5,6 +5,7 @@ A small TCP proxy between sender and receiver cuts, corrupts, stalls or fragment
 
 import json
 import random
+import shutil
 import socket
 import threading
 import time
@@ -214,16 +215,19 @@ class Network(TransferTest):
     def test_giving_up_without_a_receiver(self):
         for name in "fgh":
             write_random(self.source / name, 20_000_000)
-        write_random(self.source / "small", 10)
-        receiver = self.receive()
-        process = self.sender.start("send", self.source, "--to", receiver.address, "--limit",
-                                    "5M", "--retry", "2")
-        receiver.wait_for("file")
-        receiver.kill()
-        output, errors = process.communicate(timeout=20)
-        self.assertEqual(process.returncode, 3, output)
-        # Several connections and several attempts, but one outage.
-        self.assertEqual(errors.count("Reconnecting"), 1)
+        write_random(self.source / "a-small-one", 10)
+        for streams in (1, 4):
+            with self.subTest(streams=streams):
+                shutil.rmtree(self.destination)
+                receiver = self.receive()
+                process = self.sender.start("send", self.source, "--to", receiver.address,
+                                            "--limit", "5M", "--retry", "1", "--streams", streams)
+                receiver.wait_for("file")
+                receiver.kill()
+                output, errors = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 3, output)
+                # However many attempts and connections there were, it is one outage.
+                self.assertEqual(errors.count("Reconnecting"), 1)
 
     def test_noise_and_idle_connections_do_not_disturb_the_receiver(self):
         write_random(self.source / "f", 1_000_000)
