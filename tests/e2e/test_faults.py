@@ -167,7 +167,7 @@ class Network(TransferTest):
         write_random(self.source / "f", 60_000_000)
         proxy = self.proxied([Fault(cut_at=6_000_000)] * 20)
         result = self.send(proxy, "--retry", "1")
-        # The first pause of a quarter of a second is never the last one.
+        # The sender pauses for at least a quarter of a second each time.
         self.assertGreaterEqual(result.stderr.count("Reconnecting"), 8)
         self.assert_same_tree()
 
