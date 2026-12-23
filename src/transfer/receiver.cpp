@@ -23,11 +23,17 @@ constexpr std::ptrdiff_t kMaxPending = 16;
 constexpr std::size_t kMaxRememberedTransfers = 256;
 // Lost connections leave their recent results behind. This only limits memory.
 constexpr std::size_t kMaxRecentResults = 4096;
+constexpr const char* kEntryTaken =
+    "the destination stores another file of this transfer under this name";
 
 // Partial files are kept per sender, so one device cannot continue or damage another's data.
 std::string partial_key(const DeviceKey& peer, const std::string& path) {
   const Digest digest = hash_parts("lft partial file", {peer, as_bytes(path)});
   return to_hex(Bytes(digest).first(16));
+}
+
+bool is_ascii(std::string_view text) {
+  return std::ranges::all_of(text, [](char c) { return static_cast<unsigned char>(c) < 0x80; });
 }
 
 template <typename... Handlers>
@@ -210,6 +216,10 @@ class IncomingSession {
     // Look only while holding the claim: the previous holder may just have finished this file.
     const auto location = receiver_.destination_.locate(offer.path);
     const auto existing = receiver_.destination_.inspect(location);
+    if (existing.found == Destination::Found::file && !claim_entry(offer, location)) {
+      finish_file(offer, FileStatus::conflict, kEntryTaken);
+      return;
+    }
     if (existing.found == Destination::Found::file && existing.size == offer.size) {
       if (existing.modified_ns == offer.modified_ns && !begin_.compare_contents) {
         finish_equal(offer, location, existing);
@@ -252,6 +262,16 @@ class IncomingSession {
       if (error.kind() != ErrorKind::io) throw;
     }
     return {};
+  }
+
+  // Two paths of one transfer can end up as the same file when the file system changes the form of
+  // names. The first one gets it. Returns false for the second one, which must not replace it.
+  bool claim_entry(const Offer& offer, const Destination::Location& location) {
+    if (is_ascii(offer.path)) return true;
+    const auto id = receiver_.destination_.entry_id(location);
+    if (!id) return true;
+    const std::lock_guard lock(transfer_->entries_mutex);
+    return transfer_->entries.try_emplace(*id, offer.path).first->second == offer.path;
   }
 
   std::optional<std::string> conflict(const Destination::Existing& existing) const {
@@ -373,6 +393,7 @@ class IncomingSession {
     const auto location = receiver_.destination_.locate(incoming.offer.path);
     const auto existing = receiver_.destination_.inspect(location);
     auto refusal = conflict(existing);
+    if (!refusal && !claim_entry(incoming.offer, location)) refusal = kEntryTaken;
     if (!refusal) {
       const bool replace = existing.found == Destination::Found::file;
       const int error =

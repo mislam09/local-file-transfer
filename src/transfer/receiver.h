@@ -53,6 +53,11 @@ struct IncomingTransfer {
   };
   std::mutex recent_mutex;
   std::map<std::pair<EntryKind, std::uint64_t>, Counted> recent;  // by kind and index
+
+  // The path that each directory entry was used for, on file systems that change the form of
+  // names. Holds only paths that are not plain ASCII.
+  std::mutex entries_mutex;
+  std::map<std::string, std::string> entries;  // Destination::entry_id() and path
 };
 
 // Called from several threads at once.

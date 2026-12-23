@@ -55,6 +55,11 @@ class Destination {
 
   Existing inspect(const Location& location) const;
 
+  // Identifies the directory entry that a location stands for, whether it exists or not. Returns
+  // nothing if the file system keeps names as they are, because the path is enough then. Otherwise
+  // two paths can stand for the same entry, and inspect() cannot tell which of them it belongs to.
+  std::optional<std::string> entry_id(const Location& location) const;
+
   // Opens an existing regular file for reading.
   UniqueFd open_existing(const Location& location) const;
 
@@ -75,6 +80,7 @@ class Destination {
   void flush() const { flush_file_system(root_.get()); }
 
  private:
+  void try_names();
   UniqueFd step_into(int parent, const std::string& name, mode_t mode) const;
   std::string stored_name(int parent, const std::string& name) const;
   std::string spelling_of(const std::string& name) const;
@@ -84,7 +90,8 @@ class Destination {
   UniqueFd state_;
   std::optional<FileLock> lock_;
   mode_t umask_ = 022;
-  bool ignores_case_ = false;
+  bool folds_names_ = false;     // treats some different names as equal
+  bool respells_names_ = false;  // stores another form of a name than it was given
   mutable std::mutex probe_mutex_;
 };
 

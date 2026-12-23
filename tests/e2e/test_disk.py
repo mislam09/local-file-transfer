@@ -126,6 +126,27 @@ class Disk(TransferTest):
         receiver.stop()
         self.assertFalse((self.destination / ".lft-partial").exists())
 
+    def check_two_forms_of_one_name(self, disk):
+        """The same accented name twice, spelled with one character and with two."""
+        self.destination = disk / "in"
+        one, two = self.base / "one/caf\u00e9.txt", self.base / "two/cafe\u0301.txt"
+        for path in (one, two):
+            path.parent.mkdir()
+        one.write_text("composed")
+        two.write_text("decomposed!")
+        receiver = self.receive("--replace")
+        for _ in range(2):  # files are sent in the order of their names, so the letter "e" is first
+            result = self.send(receiver, "--streams", "1", expect=1, items=[one, two])
+            self.assertEqual(result.stderr.count("conflict"), 1)
+            self.assertEqual(list(tree_contents(self.destination).values()), [b"decomposed!"])
+        receiver.stop()
+
+    def test_two_forms_of_a_name_on_a_disk_that_decomposes_them(self):
+        self.check_two_forms_of_one_name(self.disk("LFT_HFS_DISK", "HFS+J"))
+
+    def test_two_forms_of_a_name_on_a_disk_that_only_treats_them_as_equal(self):
+        self.check_two_forms_of_one_name(self.disk("LFT_APFSX_DISK", "Case-sensitive APFS"))
+
 
 if __name__ == "__main__":
     unittest.main()

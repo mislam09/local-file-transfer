@@ -94,7 +94,24 @@ Destination::Destination(const std::filesystem::path& root) : umask_(current_uma
     throw Error(ErrorKind::usage,
                 "another lft process was still closing " + root.string() + ". Try again.");
   }
-  ignores_case_ = ::fstatat(state_.get(), "LOCK", &info, AT_SYMLINK_NOFOLLOW) == 0;
+  try_names();
+}
+
+// Finds out what the file system does with letter case and with accents.
+void Destination::try_names() {
+  struct stat info{};
+  folds_names_ = ::fstatat(state_.get(), "LOCK", &info, AT_SYMLINK_NOFOLLOW) == 0;
+
+  const std::string composed = "\xC3\xA9" + std::string(kProbeSuffix);     // one character
+  const std::string decomposed = "e\xCC\x81" + std::string(kProbeSuffix);  // a letter and an accent
+  const UniqueFd fd(
+      ::openat(state_.get(), composed.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600));
+  if (!fd) return;  // the file system does not take such names
+  if (::fstatat(state_.get(), decomposed.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {
+    folds_names_ = true;
+  }
+  respells_names_ = stored_name(state_.get(), composed) != composed;
+  ::unlinkat(state_.get(), composed.c_str(), 0);
 }
 
 Destination::~Destination() {
@@ -153,7 +170,7 @@ std::string Destination::spelling_of(const std::string& name) const {
 // The caller knows that the file system finds an entry under this name. Returns the entry's real
 // name if it was created under another one that the file system treats as equal.
 std::optional<std::string> Destination::alias_of(int parent, const std::string& name) const {
-  if (!ignores_case_) return {};
+  if (!folds_names_) return {};
   std::string stored = stored_name(parent, name);
   if (stored == name || stored == spelling_of(name)) return {};
   return stored;
@@ -214,6 +231,12 @@ Destination::Existing Destination::inspect(const Location& location) const {
   existing.modified_ns = modified_ns(info);
   existing.mode = info.st_mode & 0777;
   return existing;
+}
+
+std::optional<std::string> Destination::entry_id(const Location& location) const {
+  struct stat info{};
+  if (!respells_names_ || ::fstat(location.parent.get(), &info) != 0) return {};
+  return std::to_string(info.st_ino) + "/" + spelling_of(location.name);
 }
 
 UniqueFd Destination::open_existing(const Location& location) const {
