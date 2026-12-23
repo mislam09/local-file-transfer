@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -48,9 +49,16 @@ class Disk(TransferTest):
                         "-quiet", image], check=True)
         subprocess.run(["hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mount, image],
                        check=True)
-        self.addCleanup(subprocess.run, ["hdiutil", "detach", "-force", "-quiet", mount],
-                        check=True)
+        self.addCleanup(self.detach, mount)
         return mount
+
+    def detach(self, mount):
+        """Tries again while a system service is still looking at the new disk."""
+        for _ in range(20):
+            if subprocess.run(["hdiutil", "detach", "-force", "-quiet", mount]).returncode == 0:
+                return
+            time.sleep(1)
+        self.fail("cannot detach the disk image")
 
     def test_full_disk(self):
         disk = self.disk("LFT_SMALL_DISK", "HFS+J")
