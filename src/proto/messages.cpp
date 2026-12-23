@@ -122,7 +122,7 @@ void write(Writer& w, const Decision& m) {
 }
 void write(Writer& w, const Compared& m) {
   w.integer(m.index);
-  w.integer<std::uint8_t>(m.equal);
+  w.bytes(m.digest);
 }
 void write(Writer& w, const Start& m) {
   w.integer(m.index);
@@ -163,7 +163,7 @@ void read(Reader& r, Decision& m) {
   m = {r.integer<std::uint64_t>(), r.enumeration(Action::compare), r.file_size(),
        r.array<kDigest>()};
 }
-void read(Reader& r, Compared& m) { m = {r.integer<std::uint64_t>(), r.boolean()}; }
+void read(Reader& r, Compared& m) { m = {r.integer<std::uint64_t>(), r.array<kDigest>()}; }
 void read(Reader& r, Start& m) { m = {r.integer<std::uint64_t>(), r.file_size()}; }
 void read(Reader& r, Data& m) {
   m = {r.rest()};

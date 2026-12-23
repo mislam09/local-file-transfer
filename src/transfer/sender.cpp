@@ -344,10 +344,20 @@ class Stream {
       ready_.push_back(decision);
       return;
     }
+    // If the file can no longer be read to the end, the digests differ and sending it fails later.
     Hasher hasher;
-    const bool complete = hash_file(file.fd.get(), 0, file.stamp.size, hasher, tick());
-    send_message(channel(),
-                 Compared{decision.index, complete && hasher.digest() == decision.digest});
+    hash_source(file, file.stamp.size, hasher);
+    send_message(channel(), Compared{decision.index, hasher.digest()});
+  }
+
+  // Returns false when the file got shorter or cannot be read any more.
+  bool hash_source(const InFlight& file, std::uint64_t end, Hasher& hasher) {
+    try {
+      return hash_file(file.fd.get(), 0, end, hasher, tick());
+    } catch (const Error& error) {
+      if (error.kind() != ErrorKind::io) throw;
+      return false;
+    }
   }
 
   std::function<void()> tick() {
@@ -367,7 +377,7 @@ class Stream {
     hash_thread_.wait();
     hasher_ = Hasher();
     if (position > 0) {
-      const bool complete = hash_file(file.fd.get(), 0, position, hasher_, tick());
+      const bool complete = hash_source(file, position, hasher_);
       if (!complete || hasher_.digest() != decision.digest) {
         // The source has the same size and time but other contents. Start over.
         hasher_ = Hasher();

@@ -27,7 +27,7 @@ std::vector<Message> one_of_each() {
           Ready{},
           Offer{5, EntryKind::file, 0644, 1ull << 33, -5, "dir/file.txt"},
           Decision{5, Action::compare, 4096, digest},
-          Compared{5, false},
+          Compared{5, digest},
           Start{5, 1ull << 32},
           Data{contents},
           End{digest},

@@ -87,6 +87,7 @@ class IncomingSession {
     std::unique_ptr<PartialFile> partial;
     std::uint64_t resume_offset = 0;
     bool awaiting_comparison = false;
+    std::optional<Digest> existing_digest;
     std::uint64_t counted = 0;  // this file's share of IncomingTransfer::bytes_done
   };
 
@@ -171,7 +172,7 @@ class IncomingSession {
     const std::string key = partial_key(peer_key_, offer.path);
     auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
     if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
-    Incoming incoming{offer, std::move(claim), {}, 0, false, 0};
+    Incoming incoming{offer, std::move(claim), {}, 0, false, {}, 0};
 
     // Look only while holding the claim: the previous holder may just have finished this file.
     const auto location = receiver_.destination_.locate(offer.path);
@@ -182,21 +183,31 @@ class IncomingSession {
         finish_file(offer, FileStatus::unchanged);
         return;
       }
-      // Same size but another time: often the same file copied by other means.
+      // Same size but another time: often the same file copied by other means. Both sides read their
+      // copy at the same time.
       const UniqueFd fd = receiver_.destination_.open_existing(location);
-      Hasher hasher;
-      if (hash_file(fd.get(), 0, offer.size, hasher, tick())) {
-        incoming.awaiting_comparison = true;
-        incoming_.emplace(offer.index, std::move(incoming));
-        send_message(channel_, Decision{offer.index, Action::compare, 0, hasher.digest()});
-        return;
-      }
+      send_message(channel_, Decision{offer.index, Action::compare, 0, {}});
+      incoming.awaiting_comparison = true;
+      incoming.existing_digest = digest_of(fd.get(), offer.size);
+      incoming_.emplace(offer.index, std::move(incoming));
+      return;
     }
     if (const auto reason = conflict(existing)) {
       finish_file(offer, FileStatus::conflict, *reason);
       return;
     }
     accept_file(std::move(incoming));
+  }
+
+  // Returns nothing when the file got shorter or cannot be read to the end.
+  std::optional<Digest> digest_of(int fd, std::uint64_t size) {
+    try {
+      Hasher hasher;
+      if (hash_file(fd, 0, size, hasher, tick())) return hasher.digest();
+    } catch (const Error& error) {
+      if (error.kind() != ErrorKind::io) throw;
+    }
+    return {};
   }
 
   std::optional<std::string> conflict(const Destination::Existing& existing) const {
@@ -249,7 +260,7 @@ class IncomingSession {
     incoming.awaiting_comparison = false;
     const Offer offer = incoming.offer;
     guarded(offer, [&] {
-      if (compared.equal) {
+      if (incoming.existing_digest == compared.digest) {
         PartialFile::remove(receiver_.destination_, partial_key(peer_key_, offer.path));
         finish_file(offer, FileStatus::unchanged);
       } else if (!receiver_.options_.replace_existing) {

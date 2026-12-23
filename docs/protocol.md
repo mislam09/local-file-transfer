@@ -57,10 +57,13 @@ The sender offers a path, size, modification time and permission bits. It offers
 4 MiB ahead, so small files do not cost a round trip each. The receiver answers with one of:
 
 - *send from offset N*, with the digest of the N bytes it already has,
-- *compare*, with the digest of an existing file of the same size,
+- *compare*, when a file of the same size exists,
 - a final result: received, unchanged, conflict or failed.
 
-The sender hashes its own first N bytes. If the digests differ, the source has changed and it starts
+To compare, both sides hash their file. The sender names its digest and the receiver only answers
+whether the files are equal, so a sender cannot collect digests of files that it does not have.
+
+To resume, the sender hashes its own first N bytes. If they differ, the source has changed and it starts
 from zero. After the data it sends the digest of the whole file, and checks that size and time are
 still those that it offered. If they are not, it tells the receiver to drop the data and tries the
 file again, at most three times.

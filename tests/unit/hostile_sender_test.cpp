@@ -168,7 +168,7 @@ TEST_CASE("messages out of order end the connection") {
   CHECK(cut_off_after([](Attack& a) { a.send(End{}); }));
   CHECK(cut_off_after([](Attack& a) { a.send(Abort{}); }));
   CHECK(cut_off_after([](Attack& a) { a.send(Start{7, 0}); }));
-  CHECK(cut_off_after([](Attack& a) { a.send(Compared{7, true}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Compared{7, {}}); }));
   CHECK(cut_off_after([](Attack& a) { a.send(Begin{}); }));
   CHECK(cut_off_after([](Attack& a) { a.send(Decision{}); }));
   CHECK(cut_off_after([](Attack& a) { a.send(Finish{}); }));  // not the last record
@@ -267,6 +267,25 @@ TEST_CASE("bytes received before a reconnect are counted once") {
   }
   CHECK(target.events.finished.load() == 1);
   CHECK(target.events.bytes_done.load() == 3 * kBlock.size());
+}
+
+TEST_CASE("a sender learns nothing about an existing file but whether its own is equal") {
+  LiveReceiver target;
+  const auto file = target.directory / "in" / "diary";
+  test::write_file(file, "secret");
+  Attack attack(target);
+  auto guess = [&](std::string_view contents) {
+    const auto decision = attack.accepted_offer(1, "diary", 6);
+    CHECK(decision.action == Action::compare);
+    CHECK(decision.digest == Digest{});
+    Hasher hasher;
+    hasher.update(as_bytes(contents));
+    attack.send(Compared{1, hasher.digest()});
+    return expect_message<Result>(attack.session.channel).status;
+  };
+  CHECK(guess("public") == FileStatus::conflict);
+  CHECK(guess("secret") == FileStatus::unchanged);
+  CHECK(test::read_file(file) == "secret");
 }
 
 TEST_CASE("files larger than the disk are refused before any data is sent") {

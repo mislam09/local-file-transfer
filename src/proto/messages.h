@@ -66,7 +66,7 @@ struct Offer {
 
 enum class Action : std::uint8_t {
   send = 0,     // send from `offset`; `digest` covers the bytes before it
-  compare = 1,  // a file of this size exists; `digest` covers all of it
+  compare = 1,  // a file of this size exists; answer with the digest of the source
 };
 
 struct Decision {
@@ -76,9 +76,11 @@ struct Decision {
   Digest digest;
 };
 
+// The sender names its digest first. The other way round, a sender could collect digests of files
+// that it does not have and test guesses about their contents in its own time.
 struct Compared {
   std::uint64_t index;
-  bool equal;
+  Digest digest;  // of the whole source file
 };
 struct Start {
   std::uint64_t index;
