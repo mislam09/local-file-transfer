@@ -1,0 +1,233 @@
+// A receiver facing a trusted peer that breaks the rules.
+
+#include <thread>
+
+#include "support.h"
+#include "transfer/receiver.h"
+
+using namespace lft;
+using namespace std::string_literals;
+namespace stdfs = std::filesystem;
+
+namespace {
+
+struct NobodyToAsk : Approver {
+  bool can_ask() const override { return false; }
+  bool approve(const PairingRequest&) override { return false; }
+  void show_code(const PairingRequest&) override {}
+};
+
+struct Quiet : ReceiveEvents {
+  void listening(std::uint16_t, const PartialSummary&) override {}
+  void transfer_started(const IncomingTransfer&) override {}
+  void transfer_finished(const IncomingTransfer&) override {}
+  void file_finished(const Offer&, const Result&) override {}
+  void connection_failed(const std::string&, const std::string&) override {}
+  void progress(const std::vector<std::shared_ptr<const IncomingTransfer>>&) override {}
+};
+
+struct LiveReceiver {
+  test::TempDir directory;
+  test::TempDir config;
+  Identity own = Identity::generate("receiver");
+  Identity attacker = Identity::generate("attacker");
+  PeerStore peers{config.path()};
+  NobodyToAsk approver;
+  Quiet events;
+  Cancel cancel;
+  std::uint16_t port = 0;
+  std::unique_ptr<Receiver> receiver;
+  std::thread thread;
+
+  LiveReceiver() {
+    peers.add(attacker.key(), "attacker", "");
+    ReceiveOptions options;
+    options.directory = directory / "in";
+    for (port = kDefaultPort; !receiver; ++port) {
+      options.port = port;
+      try {
+        receiver = std::make_unique<Receiver>(options, own, peers, approver, events, cancel);
+      } catch (const Error& error) {
+        if (error.kind() != ErrorKind::network || port > kDefaultPort + 39) throw;
+      }
+    }
+    --port;
+    thread = std::thread([this] { receiver->run(); });
+  }
+  ~LiveReceiver() {
+    cancel.request();
+    thread.join();
+  }
+
+  std::size_t files_in(const stdfs::path& root) const {
+    std::size_t count = 0;
+    for (const auto& entry : stdfs::recursive_directory_iterator(root)) {
+      count += entry.is_regular_file() && entry.path().filename() != "lock";
+    }
+    return count;
+  }
+};
+
+// An authorised connection that sends whatever a test wants.
+struct Attack {
+  Cancel cancel;
+  Session session;
+  TransferId id{};
+
+  explicit Attack(LiveReceiver& target, bool begin = true)
+      : session(client_handshake(
+            Socket::connect({"127.0.0.1", target.port}, std::chrono::seconds(5), cancel),
+            target.attacker)) {
+    send(Trust{TrustState::trusted});
+    CHECK(expect_message<Trust>(session.channel).state == TrustState::trusted);
+    if (!begin) return;
+    randombytes_buf(id.data(), id.size());
+    send(Begin{id, true, false, 1, 1});
+    expect_message<Ready>(session.channel);
+  }
+
+  void send(const Message& message) { send_message(session.channel, message); }
+
+  Result offer(const std::string& path, EntryKind kind = EntryKind::file) {
+    send(Offer{0, kind, 0644, 1, 0, path});
+    return expect_message<Result>(session.channel);
+  }
+  Decision accepted_offer(std::uint64_t index, const std::string& path, std::uint64_t size) {
+    send(Offer{index, EntryKind::file, 0644, size, 0, path});
+    return expect_message<Decision>(session.channel);
+  }
+
+  // The receiver must end the connection instead of answering.
+  bool is_cut_off() {
+    try {
+      for (;;) receive_message(session.channel);
+    } catch (const Error& error) {
+      return error.kind() == ErrorKind::network;
+    }
+  }
+};
+
+const std::vector<std::uint8_t> kBlock(1000, 'x');
+
+}  // namespace
+
+TEST_CASE("paths that lead out of the destination are refused one by one") {
+  LiveReceiver target;
+  test::write_file(target.directory / "outside", "untouched");
+  Attack attack(target);
+  for (const auto& path :
+       {"../outside"s, "/tmp/x"s, "a/../../outside"s, ".."s, ""s, "nul\0byte"s, "C:\\x"s,
+        ".lft-partial/lock"s, ".Lft-Partial/x.part"s, "a//b"s}) {
+    CAPTURE(path);
+    CHECK(attack.offer(path).status == FileStatus::failed);
+    CHECK(attack.offer(path, EntryKind::directory).status == FileStatus::failed);
+  }
+  // The connection still works for honest names.
+  CHECK(attack.accepted_offer(1, "fine", 1).offset == 0);
+  CHECK(test::read_file(target.directory / "outside") == "untouched");
+  CHECK(target.files_in(target.directory.path()) == 1);
+}
+
+TEST_CASE("messages out of order end the connection") {
+  LiveReceiver target;
+  auto cut_off_after = [&](auto&& misbehave) {
+    Attack attack(target);
+    misbehave(attack);
+    return attack.is_cut_off();
+  };
+  CHECK(cut_off_after([](Attack& a) { a.send(Data{kBlock}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(End{}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Abort{}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Start{7, 0}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Compared{7, true}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Begin{}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Decision{}); }));
+  CHECK(cut_off_after([](Attack& a) { a.send(Finish{}); }));  // not the last record
+  CHECK(cut_off_after([](Attack& a) {
+    a.accepted_offer(1, "f", 5000);
+    a.send(Offer{1, EntryKind::file, 0644, 1, 0, "same-index"});
+  }));
+  CHECK(cut_off_after([](Attack& a) {
+    a.accepted_offer(1, "f", 5000);
+    a.send(Start{1, 4000});  // an offset that was never agreed on
+  }));
+  CHECK(cut_off_after([](Attack& a) {
+    a.accepted_offer(1, "f", 5000);
+    send_last_message(a.session.channel, Finish{});  // with a file still open
+  }));
+  CHECK(cut_off_after([](Attack& a) {
+    a.accepted_offer(1, "f", 999);
+    a.send(Start{1, 0});
+    a.send(Data{kBlock});  // one byte more than announced
+  }));
+  CHECK(cut_off_after([](Attack& a) {
+    a.accepted_offer(1, "f", 1001);
+    a.send(Start{1, 0});
+    a.send(Data{kBlock});
+    a.send(End{});  // one byte short
+  }));
+  CHECK(cut_off_after([](Attack& a) {
+    for (std::uint64_t i = 0; i <= kMaxOutstandingOffers; ++i) {
+      a.send(Offer{i, EntryKind::file, 0644, 1, 0, "f" + std::to_string(i)});
+    }
+  }));
+  CHECK(target.files_in(target.directory / "in") == 0);
+}
+
+TEST_CASE("contents that do not match their digest are never published") {
+  LiveReceiver target;
+  Attack attack(target);
+  attack.accepted_offer(1, "f", kBlock.size());
+  attack.send(Start{1, 0});
+  attack.send(Data{kBlock});
+  attack.send(End{});
+  const auto result = expect_message<Result>(attack.session.channel);
+  CHECK(result.status == FileStatus::failed);
+  CHECK(target.files_in(target.directory / "in") == 0);
+
+  // The same file with the right digest is fine.
+  Hasher hasher;
+  hasher.update(kBlock);
+  attack.accepted_offer(2, "f", kBlock.size());
+  attack.send(Start{2, 0});
+  attack.send(Data{kBlock});
+  attack.send(End{hasher.digest()});
+  CHECK(expect_message<Result>(attack.session.channel).status == FileStatus::received);
+  CHECK(target.files_in(target.directory / "in") == 1);
+}
+
+TEST_CASE("files larger than the disk are refused before any data is sent") {
+  LiveReceiver target;
+  Attack attack(target);
+  attack.send(Offer{0, EntryKind::file, 0644, INT64_MAX, 0, "endless"});
+  const auto result = expect_message<Result>(attack.session.channel);
+  CHECK(result.status == FileStatus::failed);
+  CHECK(result.reason.starts_with("not enough disk space"));
+}
+
+TEST_CASE("a secondary connection cannot open a transfer") {
+  LiveReceiver target;
+  Attack attack(target, false);
+  attack.send(Begin{{1, 2, 3}, false, false, 1, 1});
+  CHECK(attack.is_cut_off());
+}
+
+TEST_CASE("an unknown device gets no further than the trust exchange") {
+  LiveReceiver target;
+  const Identity stranger = Identity::generate("stranger");
+  Cancel cancel;
+  Session session = client_handshake(
+      Socket::connect({"127.0.0.1", target.port}, std::chrono::seconds(5), cancel), stranger);
+  // Claims to be trusted and starts right away.
+  send_message(session.channel, Trust{TrustState::trusted});
+  CHECK(expect_message<Trust>(session.channel).state == TrustState::refuse);
+  try {
+    send_message(session.channel, Begin{{1}, true, false, 1, 1});
+    send_message(session.channel, Offer{0, EntryKind::file, 0644, 1, 0, "f"});
+    receive_message(session.channel);
+    FAIL("the receiver answered");
+  } catch (const Error& error) {
+    CHECK(error.kind() == ErrorKind::network);
+  }
+  CHECK(target.files_in(target.directory / "in") == 0);
+}
