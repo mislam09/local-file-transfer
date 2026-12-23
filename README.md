@@ -56,6 +56,9 @@ The receiver asks the same question. After both answers the devices remember eac
 `lft send photos --to studio` works without an address. The capture above is from two containers on
 one machine.
 
+The receiver listens on TCP port 18300 (`--port`), which a firewall on that computer has to allow. If
+a device gets a new address, send to the address once and its name works again.
+
 If the transfer stops, run the same `lft send` command again. While `lft send` is running it
 reconnects by itself for 30 seconds (`--retry`).
 
@@ -132,7 +135,7 @@ recovery, and what happens with existing files, unusual names, permissions and l
 
 Measured over loopback on an Apple M6 (12 cores, macOS 27.2) on 2026-12-23 with a release build and
 `python3 bench/bench.py build/lft`. Each figure is the median of three runs. The
-machine was busy with other work (load average about 12), so an idle one should do better.
+machine was also doing other work (load average about 12), which affects every row.
 
 | Data | Method | MB/s | Files/s | Peak memory, sender / receiver |
 | --- | --- | ---: | ---: | ---: |

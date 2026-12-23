@@ -178,6 +178,15 @@ class Pairing(TransferTest):
         self.assertIn("expected another device", result.stderr)
         self.assertFalse((self.destination / "source").exists())
 
+    def test_a_send_to_a_new_address_updates_the_name(self):
+        receiver = self.receive()
+        self.sender.trust(self.receiver, address=f"127.0.0.1:{free_port()}")
+        gone = self.sender.run("send", self.source, "--to", self.receiver.name, "--retry", "0")
+        self.assertEqual(gone.returncode, 3)
+        self.send(receiver)
+        again = self.sender.run("send", self.source, "--to", self.receiver.name)
+        self.assertEqual(again.returncode, 0, again.stderr)
+
     def test_removed_devices_are_strangers_again(self):
         receiver = self.receive()
         self.send(receiver)
