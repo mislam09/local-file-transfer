@@ -1,0 +1,256 @@
+"""Bad networks and full disks.
+
+A small TCP proxy between sender and receiver cuts, corrupts, stalls or fragments the stream.
+"""
+
+import json
+import os
+import random
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from harness import TransferTest, free_port, tree_contents, write_random
+
+
+class Fault:
+    """What happens to the sender-to-receiver direction of one connection."""
+
+    def __init__(self, cut_at=None, flip_at=None, stall_at=None, fragment=False):
+        self.cut_at = cut_at
+        self.flip_at = flip_at
+        self.stall_at = stall_at
+        self.fragment = fragment
+
+
+class Proxy:
+    """Applies one fault per connection, in order. Later connections are left alone."""
+
+    def __init__(self, target_port, faults):
+        self.target_port = target_port
+        self.faults = list(faults)
+        self.connections = 0
+        self.closing = threading.Event()
+        self.port = free_port()
+        self.listener = socket.create_server(("127.0.0.1", self.port), backlog=16)
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    @property
+    def address(self):
+        return f"127.0.0.1:{self.port}"
+
+    def close(self):
+        self.closing.set()
+        self.listener.close()
+
+    def _accept(self):
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            fault = self.faults[self.connections] if self.connections < len(self.faults) else Fault()
+            self.connections += 1
+            try:
+                server = socket.create_connection(("127.0.0.1", self.target_port))
+            except OSError:
+                client.close()
+                continue
+            for arguments in ((client, server, fault), (server, client, Fault())):
+                threading.Thread(target=self._pump, args=arguments, daemon=True).start()
+
+    def _pump(self, source, sink, fault):
+        position = 0
+        try:
+            while True:
+                data = bytearray(source.recv(65536))
+                if not data:
+                    break
+                end = position + len(data)
+                if fault.flip_at is not None and position <= fault.flip_at < end:
+                    data[fault.flip_at - position] ^= 0x10
+                if fault.stall_at is not None and end > fault.stall_at:
+                    self.closing.wait()  # keep the connection open and silent
+                    break
+                if fault.cut_at is not None and end > fault.cut_at:
+                    sink.sendall(data[: fault.cut_at - position])
+                    break
+                if fault.fragment:
+                    for i in range(0, len(data), 1021):
+                        sink.sendall(data[i : i + 1021])
+                else:
+                    sink.sendall(data)
+                position = end
+        except OSError:
+            pass
+        for end in (source, sink):
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        source.close()
+
+
+class Network(TransferTest):
+    def proxied(self, faults, *receive_options):
+        self.live = self.receive(*receive_options)
+        proxy = Proxy(self.live.port, faults)
+        self.addCleanup(proxy.close)
+        return proxy
+
+    def test_connection_cut_at_many_points(self):
+        write_random(self.source / "f", 20_000_000)
+        write_random(self.source / "g", 1000)
+        points = random.Random(5)
+        # The first connection has to work, or the sender gives up at once. After that, early cuts
+        # hit the handshake and the offers, later ones the data.
+        cuts = [10_000, 100, 250, 400, 600]
+        cuts += [points.randrange(1000, 9_000_000) for _ in range(12)]
+        proxy = self.proxied([Fault(cut_at=cut) for cut in cuts])
+        result = self.send(proxy, "--streams", "1", "--json")
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        # The file may be complete before every cut was used.
+        self.assertGreaterEqual(sum(e["event"] == "reconnecting" for e in events), 7)
+        self.assert_same_tree()
+        # Orderly disconnects keep everything that arrived, so little is sent twice.
+        self.assertLess(events[-1]["bytes_transferred"], 20_000_000 + 40 * (1 << 20))
+
+    def test_corrupted_bytes_are_detected_and_sent_again(self):
+        write_random(self.source / "f", 20_000_000)
+        proxy = self.proxied([Fault(flip_at=at) for at in (900_000, 5_000_000, 300, 50)])
+        result = self.send(proxy, "--streams", "1")
+        self.assertIn("corrupted or tampered", result.stderr + json.dumps(self.live.events))
+        self.assert_same_tree()
+
+    def test_tiny_segments(self):
+        write_random(self.source / "f", 5_000_000)
+        for i in range(50):
+            write_random(self.source / f"{i}", i)
+        proxy = self.proxied([Fault(fragment=True)] * 8)
+        self.send(proxy)
+        self.assert_same_tree()
+
+    def test_a_stalled_connection_is_replaced(self):
+        write_random(self.source / "f", 20_000_000)
+        proxy = self.proxied([Fault(stall_at=6_000_000)], "--timeout", "60")
+        start = time.monotonic()
+        # The receiver still believes in the old connection when the sender comes back.
+        self.send(proxy, "--streams", "1", "--timeout", "5")
+        self.assertLess(time.monotonic() - start, 30)
+        self.assert_same_tree()
+
+    def test_receiver_drops_a_silent_sender(self):
+        write_random(self.source / "f", 20_000_000)
+        proxy = self.proxied([Fault(stall_at=6_000_000)] * 50, "--timeout", "5")
+        process = self.sender.start("send", self.source, "--to", proxy.address, "--timeout", "60",
+                                    "--streams", "1")
+        failure = self.live.wait_for("connection_failed", timeout=20)
+        self.assertIn("timed out", failure["reason"])
+        process.kill()
+        process.communicate()
+
+    def test_giving_up_without_a_receiver(self):
+        write_random(self.source / "f", 20_000_000)
+        receiver = self.receive()
+        process = self.sender.start("send", self.source, "--to", receiver.address, "--limit",
+                                    "5M", "--retry", "2")
+        receiver.wait_for("transfer_started")
+        receiver.kill()
+        output, errors = process.communicate(timeout=20)
+        self.assertEqual(process.returncode, 3, output)
+        self.assertIn("Reconnecting", errors)
+
+    def test_noise_and_idle_connections_do_not_disturb_the_receiver(self):
+        write_random(self.source / "f", 1_000_000)
+        receiver = self.receive()
+        noise = random.Random(1)
+        idle = []
+        for i in range(30):
+            connection = socket.create_connection(("127.0.0.1", receiver.port))
+            connection.settimeout(5)
+            try:
+                if i % 3 == 0:
+                    idle.append(connection)
+                    continue
+                prefix = b"LFTP\x00\x01" if i % 3 == 1 else b""
+                connection.sendall(prefix + noise.randbytes(noise.randrange(1, 5000)))
+            except OSError:
+                pass
+            if connection not in idle:
+                connection.close()
+        self.send(receiver)
+        self.assert_same_tree()
+        for connection in idle:
+            connection.close()
+
+
+class Disk(TransferTest):
+    def test_write_errors_fail_the_file_and_not_the_transfer(self):
+        write_random(self.source / "too-big", 12_000_000)
+        write_random(self.source / "small", 1000)
+
+        def limit_file_size():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (9_000_000, 9_000_000))
+
+        receiver = self.receive(preexec_fn=limit_file_size)
+        result = self.send(receiver, expect=1)
+        self.assertIn("too-big: write failed", result.stderr)
+        self.assertEqual(sorted(tree_contents(self.destination / "source")), ["small"])
+        receiver.stop()
+        # With the limit gone, the data that did arrive is used.
+        summary = json.loads(self.send(self.receive(), "--json").stdout.splitlines()[-1])
+        self.assertLessEqual(summary["bytes_transferred"], 4_000_000)
+        self.assert_same_tree()
+
+    def small_disk(self):
+        """A directory on a file system with about 30 MB, or a skipped test."""
+        prepared = os.environ.get("LFT_SMALL_DISK")
+        if prepared:
+            directory = Path(tempfile.mkdtemp(dir=prepared))
+            self.addCleanup(shutil.rmtree, directory)
+            return directory
+        if sys.platform != "darwin":
+            self.skipTest("LFT_SMALL_DISK does not name a small file system")
+        image, mount = self.base / "disk.dmg", self.base / "disk"
+        subprocess.run(["hdiutil", "create", "-size", "32m", "-fs", "HFS+J", "-volname", "lft",
+                        "-quiet", image], check=True)
+        subprocess.run(["hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mount, image],
+                       check=True)
+        self.addCleanup(subprocess.run, ["hdiutil", "detach", "-force", "-quiet", mount],
+                        check=True)
+        return mount
+
+    def test_full_disk(self):
+        disk = self.small_disk()
+        self.destination = disk / "in"
+        write_random(self.source / "fits", 12_000_000)
+        write_random(self.source / "never-fits", 100_000_000)
+        receiver = self.receive()
+        result = self.send(receiver, expect=1)
+        self.assertIn("never-fits: not enough disk space", result.stderr)
+        self.assertEqual(sorted(tree_contents(self.destination / "source")), ["fits"])
+
+        # Two files that fit one by one but not together, arriving at the same time.
+        pair = self.base / "pair"
+        write_random(pair / "a", 11_000_000)
+        write_random(pair / "b", 11_000_001)
+        result = self.send(receiver, "--limit", "40M", expect=1, items=[pair])
+        self.assertIn("No space left on device", result.stderr)
+        self.assertLess(len(tree_contents(self.destination / "pair")), 2)
+
+        # Making room is enough to finish.
+        (self.destination / "source/fits").unlink()
+        self.send(receiver, items=[pair])
+        self.assert_same_tree(pair)
+        receiver.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,3 +21,15 @@ add_executable(lft_unit_tests
 target_include_directories(lft_unit_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR})
 target_link_libraries(lft_unit_tests PRIVATE lft_core)
 add_test(NAME unit COMMAND lft_unit_tests)
+
+find_package(Python3 3.9 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  foreach(suite transfer pairing recovery faults)
+    add_test(NAME e2e_${suite}
+             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_${suite}.py)
+    set_tests_properties(e2e_${suite} PROPERTIES
+      ENVIRONMENT "LFT_BINARY=$<TARGET_FILE:lft>" TIMEOUT 600)
+  endforeach()
+else()
+  message(STATUS "Python 3 was not found; the end-to-end tests are not registered.")
+endif()
