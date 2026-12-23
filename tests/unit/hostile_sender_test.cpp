@@ -1,5 +1,6 @@
 // A receiver facing a trusted peer that breaks the rules.
 
+#include <atomic>
 #include <thread>
 
 #include "support.h"
@@ -17,10 +18,16 @@ struct NobodyToAsk : Approver {
   void show_code(const PairingRequest&) override {}
 };
 
-struct Quiet : ReceiveEvents {
+struct TotalsOnly : ReceiveEvents {
+  std::atomic<std::uint64_t> finished = 0;
+  std::atomic<std::uint64_t> bytes_done = 0;
+
   void listening(std::uint16_t, const PartialSummary&) override {}
   void transfer_started(const IncomingTransfer&) override {}
-  void transfer_finished(const IncomingTransfer&) override {}
+  void transfer_finished(const IncomingTransfer& transfer) override {
+    bytes_done = transfer.bytes_done.load();
+    ++finished;
+  }
   void file_finished(const Offer&, const Result&) override {}
   void connection_failed(const std::string&, const std::string&) override {}
   void progress(const std::vector<std::shared_ptr<const IncomingTransfer>>&) override {}
@@ -33,7 +40,7 @@ struct LiveReceiver {
   Identity attacker = Identity::generate("attacker");
   PeerStore peers{config.path()};
   NobodyToAsk approver;
-  Quiet events;
+  TotalsOnly events;
   Cancel cancel;
   std::uint16_t port = 0;
   std::unique_ptr<Receiver> receiver;
@@ -72,16 +79,22 @@ struct LiveReceiver {
 struct Attack {
   Cancel cancel;
   Session session;
-  TransferId id{};
+  TransferId id;
 
-  explicit Attack(LiveReceiver& target, bool begin = true)
+  static TransferId new_id() {
+    TransferId id{};
+    randombytes_buf(id.data(), id.size());
+    return id;
+  }
+
+  explicit Attack(LiveReceiver& target, bool begin = true, const TransferId& transfer = new_id())
       : session(client_handshake(
             Socket::connect({"127.0.0.1", target.port}, std::chrono::seconds(5), cancel),
-            target.attacker)) {
+            target.attacker)),
+        id(transfer) {
     send(Trust{TrustState::trusted});
     CHECK(expect_message<Trust>(session.channel).state == TrustState::trusted);
     if (!begin) return;
-    randombytes_buf(id.data(), id.size());
     send(Begin{id, true, false, 1, 1});
     expect_message<Ready>(session.channel);
   }
@@ -210,6 +223,33 @@ TEST_CASE("a file that the previous connection finishes at the last moment is no
   CHECK_FALSE(next.session.channel.socket().readable_now());
   old.send(End{hasher.digest()});
   CHECK(expect_message<Result>(next.session.channel).status == FileStatus::unchanged);
+}
+
+TEST_CASE("bytes received before a reconnect are counted once") {
+  LiveReceiver target;
+  Hasher hasher;
+  for (int i = 0; i < 3; ++i) hasher.update(kBlock);
+  Attack first(target);
+  first.accepted_offer(1, "f", 3 * kBlock.size());
+  first.send(Start{1, 0});
+  first.send(Data{kBlock});
+  first.session.channel.socket().shutdown();
+
+  Attack second(target, true, first.id);
+  second.accepted_offer(1, "f", 3 * kBlock.size());  // so little data is not kept for resuming
+  second.send(Start{1, 0});
+  second.send(Data{kBlock});
+  second.send(Data{kBlock});
+  second.send(Data{kBlock});
+  second.send(End{hasher.digest()});
+  CHECK(expect_message<Result>(second.session.channel).status == FileStatus::received);
+  send_last_message(second.session.channel, Finish{});
+  expect_message<Finished>(second.session.channel);
+  for (int i = 0; i < 100 && target.events.finished == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  CHECK(target.events.finished.load() == 1);
+  CHECK(target.events.bytes_done.load() == 3 * kBlock.size());
 }
 
 TEST_CASE("files larger than the disk are refused before any data is sent") {
