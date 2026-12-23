@@ -1,0 +1,97 @@
+#include "fs/destination.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include "support.h"
+
+using namespace lft;
+using test::error_kind;
+namespace stdfs = std::filesystem;
+using Found = Destination::Found;
+
+namespace {
+void stage(const Destination& destination, const std::string& name, const std::string& content) {
+  const UniqueFd fd(::openat(destination.state_fd(), name.c_str(), O_CREAT | O_WRONLY, 0600));
+  REQUIRE(::write(fd.get(), content.data(), content.size()) ==
+          static_cast<ssize_t>(content.size()));
+}
+}  // namespace
+
+TEST_CASE("symbolic links never lead out of the destination") {
+  const test::TempDir outside;
+  const test::TempDir directory;
+  test::write_file(outside / "secret", "secret");
+  stdfs::create_directory_symlink(outside.path(), directory / "link");
+  stdfs::create_symlink(outside / "secret", directory / "file");
+  const Destination destination(directory.path());
+
+  CHECK(error_kind([&] { destination.locate("link/x"); }) == ErrorKind::io);
+  CHECK(error_kind([&] { destination.locate("link/deeper/x"); }) == ErrorKind::io);
+  CHECK(error_kind([&] { destination.make_directory("link", 0755); }) == ErrorKind::io);
+  const auto location = destination.locate("file");
+  CHECK(destination.inspect(location).found == Found::other);
+  CHECK(error_kind([&] { destination.open_existing(location); }) == ErrorKind::io);
+
+  // Replacing a link replaces the link itself.
+  stage(destination, "new.part", "new");
+  CHECK(destination.publish("new.part", location, true) == 0);
+  CHECK(test::read_file(directory / "file") == "new");
+  CHECK_FALSE(stdfs::is_symlink(directory / "file"));
+  CHECK(test::read_file(outside / "secret") == "secret");
+  CHECK(std::distance(stdfs::directory_iterator(outside.path()), {}) == 1);
+}
+
+TEST_CASE("publishing without replacement never overwrites") {
+  const test::TempDir directory;
+  const Destination destination(directory.path());
+  test::write_file(directory / "taken", "old");
+  stage(destination, "a.part", "new");
+  const auto location = destination.locate("taken");
+  CHECK(destination.publish("a.part", location, false) == EEXIST);
+  CHECK(test::read_file(directory / "taken") == "old");
+  CHECK(destination.publish("a.part", location, true) == 0);
+  CHECK(test::read_file(directory / "taken") == "new");
+}
+
+TEST_CASE("directories are created on the way and keep owner access") {
+  const test::TempDir directory;
+  const Destination destination(directory.path());
+  destination.make_directory("a/b/c", 0500);
+  struct stat info{};
+  REQUIRE(::stat((directory / "a/b/c").c_str(), &info) == 0);
+  CHECK((info.st_mode & 0700) == 0700);
+  CHECK_NOTHROW(destination.make_directory("a/b/c", 0755));
+  test::write_file(directory / "plain", "");
+  CHECK(error_kind([&] { destination.make_directory("plain", 0755); }) == ErrorKind::io);
+  CHECK(error_kind([&] { destination.locate("plain/x"); }) == ErrorKind::io);
+}
+
+TEST_CASE("names that the file system cannot tell apart are reported") {
+  const test::TempDir directory;
+  test::write_file(directory / "Photo.JPG", "x");
+  stdfs::create_directory(directory / "Dir");
+  const Destination destination(directory.path());
+  const bool ignores_case = stdfs::exists(directory / "photo.jpg");
+  CHECK(destination.inspect(destination.locate("Photo.JPG")).found == Found::file);
+  const auto other_case = destination.inspect(destination.locate("photo.jpg"));
+  if (ignores_case) {
+    CHECK(other_case.found == Found::alias);
+    CHECK(other_case.stored_name == "Photo.JPG");
+    CHECK(error_kind([&] { destination.locate("dir/x"); }) == ErrorKind::io);
+  } else {
+    CHECK(other_case.found == Found::nothing);
+    CHECK_NOTHROW(destination.locate("dir/x"));
+  }
+  CHECK_NOTHROW(destination.locate("Dir/x"));
+}
+
+TEST_CASE("one directory has one receiver, and an unused one stays clean") {
+  const test::TempDir directory;
+  {
+    const Destination destination(directory.path());
+    CHECK(error_kind([&] { Destination second(directory.path()); }) == ErrorKind::usage);
+  }
+  CHECK(stdfs::is_empty(directory.path()));
+  CHECK_NOTHROW(Destination(directory.path()));
+}

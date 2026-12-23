@@ -1,0 +1,23 @@
+# doctest is a single MIT-licensed header, pinned by hash.
+include(FetchContent)
+FetchContent_Declare(doctest
+  URL https://raw.githubusercontent.com/doctest/doctest/v2.4.12/doctest/doctest.h
+  URL_HASH SHA256=94029a7d32da24a56249658147dbd2b33ff0b9ed665295cbbaf19aafff5b0ced
+  DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(doctest)
+
+add_executable(lft_unit_tests
+  unit/main.cpp
+  unit/arguments_test.cpp
+  unit/destination_test.cpp
+  unit/handshake_test.cpp
+  unit/identity_test.cpp
+  unit/messages_test.cpp
+  unit/partial_file_test.cpp
+  unit/path_rules_test.cpp
+  unit/socket_test.cpp
+  unit/source_test.cpp
+  unit/text_test.cpp)
+target_include_directories(lft_unit_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR})
+target_link_libraries(lft_unit_tests PRIVATE lft_core)
+add_test(NAME unit COMMAND lft_unit_tests)

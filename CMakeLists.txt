@@ -10,6 +10,7 @@ if(NOT (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   message(FATAL_ERROR "lft supports macOS and Linux.")
 endif()
 
+option(LFT_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(LFT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(LFT_SANITIZE "" CACHE STRING "Sanitizers to build with, for example address,undefined")
 
@@ -63,3 +64,8 @@ target_compile_options(lft_core PUBLIC -Wall -Wextra -Wpedantic -Wshadow
 add_executable(lft src/main.cpp)
 target_link_libraries(lft PRIVATE lft_core)
 install(TARGETS lft RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+if(LFT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
