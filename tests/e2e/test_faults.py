@@ -171,24 +171,18 @@ class Network(TransferTest):
         write_random(self.source / "f", 1_000_000)
         receiver = self.receive()
         noise = random.Random(1)
-        idle = []
-        for i in range(30):
+        for i in range(60):
             connection = socket.create_connection(("127.0.0.1", receiver.port))
-            connection.settimeout(5)
+            self.addCleanup(connection.close)
+            if i % 3 == 0:
+                continue  # stays open and silent
+            prefix = b"LFTP\x00\x01" if i % 3 == 1 else b""
             try:
-                if i % 3 == 0:
-                    idle.append(connection)
-                    continue
-                prefix = b"LFTP\x00\x01" if i % 3 == 1 else b""
                 connection.sendall(prefix + noise.randbytes(noise.randrange(1, 5000)))
             except OSError:
-                pass
-            if connection not in idle:
-                connection.close()
+                pass  # already thrown out
         self.send(receiver)
         self.assert_same_tree()
-        for connection in idle:
-            connection.close()
 
 
 class Disk(TransferTest):

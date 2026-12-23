@@ -6,6 +6,8 @@
 namespace lft {
 namespace {
 
+constexpr auto kExchangeTimeout = std::chrono::seconds(10);
+
 std::string agree_on_code(Session& session, Role role) {
   SecureChannel& channel = session.channel;
   const PairingNonce own = make_pairing_nonce();
@@ -56,6 +58,8 @@ Message receive_message(SecureChannel& channel) { return decode(channel.receive(
 Peer authorise(Session& session, Role role, const Identity& identity, PeerStore& peers,
                Approver& approver, const std::string& address) {
   SecureChannel& channel = session.channel;
+  // Up to the question everything is automatic, so a slow peer has no excuse.
+  channel.socket().set_deadline(Socket::Clock::now() + kExchangeTimeout);
   const auto known = peers.find(session.peer_key);
   const TrustState ours = known                ? TrustState::trusted
                           : approver.can_ask() ? TrustState::ask
@@ -77,10 +81,14 @@ Peer authorise(Session& session, Role role, const Identity& identity, PeerStore&
                     "device run: lft peers add NAME " +
                     format_device_id(identity.key()));
   }
-  if (ours == TrustState::trusted && theirs == TrustState::trusted) return *known;
+  if (ours == TrustState::trusted && theirs == TrustState::trusted) {
+    channel.socket().set_deadline({});
+    return *known;
+  }
 
   PairingRequest request{session.peer_name, session.peer_key, channel.socket().peer_address(),
                          agree_on_code(session, role), name_warning(session, peers, address)};
+  channel.socket().set_deadline({});
   bool approved = true;
   if (ours == TrustState::ask) {
     approved = approver.approve(request);

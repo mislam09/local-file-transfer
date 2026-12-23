@@ -221,6 +221,10 @@ bool Socket::readable_now() {
 
 void Socket::shutdown() noexcept { ::shutdown(fd_.get(), SHUT_RDWR); }
 
+UniqueFd Socket::duplicate() const {
+  return UniqueFd(::fcntl(fd_.get(), F_DUPFD_CLOEXEC, 0));
+}
+
 Listener::Listener(const std::string& bind_address, std::uint16_t port) {
   const bool any = bind_address.empty();
   const AddrInfo addresses = resolve(any ? "::" : bind_address.c_str(), port, AI_PASSIVE);

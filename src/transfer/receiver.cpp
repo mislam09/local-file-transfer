@@ -1,7 +1,8 @@
 #include "transfer/receiver.h"
 
-#include <fcntl.h>
+#include <sys/socket.h>
 
+#include <algorithm>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -14,8 +15,9 @@
 namespace lft {
 namespace {
 
-constexpr int kMaxConnections = 64;
-constexpr int kMaxUnauthorised = 16;
+constexpr std::size_t kMaxConnections = 80;
+// Connections that have not proved to be a trusted device yet.
+constexpr std::ptrdiff_t kMaxPending = 16;
 constexpr std::size_t kMaxRememberedTransfers = 256;
 
 // Partial files are kept per sender, so one device cannot continue or damage another's data.
@@ -339,9 +341,32 @@ class IncomingSession {
   bool finished_ = false;
 };
 
-struct Receiver::Connection {
+// A connection is pending until it belongs to a trusted device or to the one device that the user is
+// being asked about. Pending ones may be evicted to make room.
+class Receiver::Connection {
+ public:
+  explicit Connection(UniqueFd control) : control_(std::move(control)) {}
+
+  void settle() {
+    const std::lock_guard lock(mutex_);
+    control_.reset();
+  }
+  void evict() {
+    const std::lock_guard lock(mutex_);
+    if (control_) ::shutdown(control_.get(), SHUT_RDWR);
+    control_.reset();
+  }
+  bool pending() {
+    const std::lock_guard lock(mutex_);
+    return static_cast<bool>(control_);
+  }
+
   std::thread thread;
   std::atomic<bool> done = false;
+
+ private:
+  std::mutex mutex_;
+  UniqueFd control_;
 };
 
 Receiver::Receiver(ReceiveOptions options, const Identity& identity, PeerStore& peers,
@@ -365,14 +390,7 @@ bool Receiver::run() {
   while (!cancel_.requested() && !once_done_) {
     auto socket = listener_.accept(std::chrono::milliseconds(250), stop_);
     reap_connections(false);
-    if (socket && connections_.size() < kMaxConnections && unauthorised_ < kMaxUnauthorised) {
-      Connection& connection = connections_.emplace_back();
-      ++unauthorised_;
-      connection.thread = std::thread([this, &connection, s = std::move(*socket)]() mutable {
-        serve(std::move(s));
-        connection.done = true;
-      });
-    }
+    if (socket) add_connection(std::move(*socket));
     std::vector<std::shared_ptr<const IncomingTransfer>> active;
     {
       const std::lock_guard lock(transfers_mutex_);
@@ -387,6 +405,22 @@ bool Receiver::run() {
   return once_done_ ? once_ok_.load() : true;
 }
 
+void Receiver::add_connection(Socket socket) {
+  auto pending = [](Connection& connection) { return connection.pending(); };
+  // A handshake takes milliseconds on a local network, so the oldest pending connection is the one
+  // least likely to be honest. Refusing new ones instead would let a few idle ones block everybody.
+  if (std::ranges::count_if(connections_, pending) >= kMaxPending) {
+    std::ranges::find_if(connections_, pending)->evict();
+  }
+  if (connections_.size() >= kMaxConnections) return;
+  Connection& connection = connections_.emplace_back(socket.duplicate());
+  connection.thread = std::thread([this, &connection, s = std::move(socket)]() mutable {
+    serve(std::move(s), connection);
+    connection.settle();
+    connection.done = true;
+  });
+}
+
 void Receiver::reap_connections(bool wait) {
   for (auto it = connections_.begin(); it != connections_.end();) {
     if (wait || it->done) {
@@ -398,9 +432,8 @@ void Receiver::reap_connections(bool wait) {
   }
 }
 
-void Receiver::serve(Socket socket) {
+void Receiver::serve(Socket socket, Connection& connection) {
   std::string peer = socket.peer_address();
-  bool authorised = false;
   try {
     Session session = server_handshake(std::move(socket), identity_);
     peer = "'" + session.peer_name + "' (" + peer + ")";
@@ -411,10 +444,9 @@ void Receiver::serve(Socket socket) {
       if (!peers_.find(session.peer_key) && !lock.try_lock()) {
         throw Error(ErrorKind::untrusted, "refused while another device awaits approval");
       }
+      connection.settle();
       known = authorise(session, Role::server, identity_, peers_, approver_, "");
     }
-    authorised = true;
-    --unauthorised_;
     session.channel.socket().set_idle_timeout(options_.timeout);
     IncomingSession(*this, session, known.name).run();
   } catch (const Error& error) {
@@ -422,7 +454,6 @@ void Receiver::serve(Socket socket) {
   } catch (const std::exception& error) {
     events_.connection_failed(peer, error.what());
   }
-  if (!authorised) --unauthorised_;
 }
 
 std::shared_ptr<IncomingTransfer> Receiver::join_transfer(const DeviceKey& peer,

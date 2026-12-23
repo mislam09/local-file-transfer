@@ -71,10 +71,11 @@ class Receiver {
 
  private:
   friend class IncomingSession;
-  struct Connection;
+  class Connection;
   using TransferKey = std::pair<DeviceKey, TransferId>;
 
-  void serve(Socket socket);
+  void serve(Socket socket, Connection& connection);
+  void add_connection(Socket socket);
   void reap_connections(bool wait);
   // Returns nothing when the connection belongs to no open transfer.
   std::shared_ptr<IncomingTransfer> join_transfer(const DeviceKey& peer, const std::string& name,
@@ -96,7 +97,6 @@ class Receiver {
   std::mutex approval_mutex_;   // one question at a time
   std::mutex transfers_mutex_;  // guards transfers_
   std::map<TransferKey, std::shared_ptr<IncomingTransfer>> transfers_;
-  std::atomic<int> unauthorised_ = 0;
   std::atomic<bool> once_done_ = false;
   std::atomic<bool> once_ok_ = false;
   std::list<Connection> connections_;

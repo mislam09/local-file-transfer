@@ -9,6 +9,12 @@ import unittest
 from harness import TransferTest, tree_contents, write_random
 
 
+def write_dated(path, text, seconds):
+    """Linux file times are coarse, so files written in quick succession can share one."""
+    path.write_text(text)
+    os.utime(path, (seconds, seconds))
+
+
 class Transfer(TransferTest):
     def test_tree_with_metadata(self):
         write_random(self.source / "big.bin", 9_000_001)
@@ -53,13 +59,13 @@ class Transfer(TransferTest):
         self.assertEqual((summary["files_unchanged"], summary["bytes_transferred"]), (2, 0))
 
     def test_conflicts_keep_the_existing_file(self):
-        (self.source / "same-size").write_text("new!")
+        write_dated(self.source / "same-size", "new!", 2000)
         (self.source / "other-size").write_text("new content")
         (self.source / "blocked").write_text("x")
         (self.source / "free").write_text("free")
         target = self.destination / "source"
         target.mkdir()
-        (target / "same-size").write_text("old!")
+        write_dated(target / "same-size", "old!", 1000)
         (target / "other-size").write_text("old")
         (target / "blocked").mkdir()
         receiver = self.receive()
@@ -71,12 +77,12 @@ class Transfer(TransferTest):
         self.assertEqual((target / "free").read_text(), "free")
 
     def test_replace_overwrites_files_but_not_directories(self):
-        (self.source / "same-size").write_text("new!")
+        write_dated(self.source / "same-size", "new!", 2000)
         (self.source / "other-size").write_text("new content")
         (self.source / "blocked").write_text("x")
         target = self.destination / "source"
         (target / "blocked").mkdir(parents=True)
-        (target / "same-size").write_text("old!")
+        write_dated(target / "same-size", "old!", 1000)
         (target / "other-size").write_text("old")
         receiver = self.receive("--replace")
         result = self.send(receiver, expect=1)

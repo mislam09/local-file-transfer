@@ -48,6 +48,9 @@ class Socket {
   // Wakes any thread blocked on this socket. Safe to call from another thread while the object is
   // alive.
   void shutdown() noexcept;
+  // A second descriptor for the same connection. Shutting it down has the same effect, and it stays
+  // valid when this object moves.
+  UniqueFd duplicate() const;
 
   const std::string& peer_address() const { return peer_address_; }
 
