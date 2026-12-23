@@ -33,6 +33,9 @@ add_library(lft_core STATIC
   src/base/error.cpp
   src/base/files.cpp
   src/base/text.cpp
+  src/cli/arguments.cpp
+  src/cli/commands.cpp
+  src/cli/console.cpp
   src/crypto/channel.cpp
   src/crypto/handshake.cpp
   src/crypto/identity.cpp
@@ -56,3 +59,7 @@ target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
 target_compile_definitions(lft_core PRIVATE LFT_VERSION="${PROJECT_VERSION}")
 target_compile_options(lft_core PUBLIC -Wall -Wextra -Wpedantic -Wshadow
                        $<$<BOOL:${LFT_WARNINGS_AS_ERRORS}>:-Werror>)
+
+add_executable(lft src/main.cpp)
+target_link_libraries(lft PRIVATE lft_core)
+install(TARGETS lft RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
