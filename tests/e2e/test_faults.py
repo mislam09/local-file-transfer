@@ -158,10 +158,11 @@ class Network(TransferTest):
 
     def test_giving_up_without_a_receiver(self):
         write_random(self.source / "f", 20_000_000)
+        write_random(self.source / "small", 10)
         receiver = self.receive()
         process = self.sender.start("send", self.source, "--to", receiver.address, "--limit",
                                     "5M", "--retry", "2")
-        receiver.wait_for("transfer_started")
+        receiver.wait_for("file")
         receiver.kill()
         output, errors = process.communicate(timeout=20)
         self.assertEqual(process.returncode, 3, output)

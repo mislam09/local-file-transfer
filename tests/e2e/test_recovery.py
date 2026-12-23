@@ -57,6 +57,7 @@ class Recovery(TransferTest):
         port = receiver.port
         process = self.sender.start("send", self.source, "--to", receiver.address,
                                     "--limit", "20M")
+        receiver.wait_for("file")  # only a sender that was connected before reconnects
         kills = 0
         while kills < ROUNDS and process.poll() is None:
             kills += 1
