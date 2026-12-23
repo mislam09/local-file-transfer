@@ -27,7 +27,7 @@ add_test(NAME unit COMMAND lft_unit_tests)
 
 find_package(Python3 3.9 COMPONENTS Interpreter)
 if(Python3_FOUND)
-  foreach(suite transfer pairing recovery faults)
+  foreach(suite transfer pairing recovery faults disk)
     add_test(NAME e2e_${suite}
              COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_${suite}.py)
     set_tests_properties(e2e_${suite} PROPERTIES
