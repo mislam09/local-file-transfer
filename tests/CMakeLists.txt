@@ -31,6 +31,8 @@ if(Python3_FOUND)
     set_tests_properties(e2e_${suite} PROPERTIES
       ENVIRONMENT "LFT_BINARY=$<TARGET_FILE:lft>" TIMEOUT 600)
   endforeach()
+  # Both look for free ports in the same range without being able to retry.
+  set_tests_properties(unit e2e_pairing PROPERTIES RESOURCE_LOCK ports)
 else()
   message(STATUS "Python 3 was not found; the end-to-end tests are not registered.")
 endif()

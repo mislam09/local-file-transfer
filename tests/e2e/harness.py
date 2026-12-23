@@ -4,6 +4,7 @@ Only the Python standard library is used. The LFT_BINARY environment variable na
 under test; LFT_TEST_PORTS can restrict the ports, for example "18300-18339".
 """
 
+import fcntl
 import json
 import os
 import random
@@ -20,10 +21,28 @@ BINARY = os.environ.get("LFT_BINARY", "lft")
 FIRST_PORT, LAST_PORT = (int(p) for p in os.environ.get("LFT_TEST_PORTS", "18300-18339").split("-"))
 
 
+_reserved = {}  # port: lock file, held until this process ends
+
+
+def _reserve(port):
+    """Keeps other test processes on this machine away from the port."""
+    if port not in _reserved:
+        lock = open(Path(tempfile.gettempdir()) / f"lft-test-port-{port}.lock", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lock.close()
+            return False
+        _reserved[port] = lock
+    return True
+
+
 def free_port():
-    ports = list(range(FIRST_PORT, LAST_PORT + 1))
-    random.shuffle(ports)
-    for port in ports:
+    others = [p for p in range(FIRST_PORT, LAST_PORT + 1) if p not in _reserved]
+    random.shuffle(others)
+    for port in [*_reserved, *others]:
+        if not _reserve(port):
+            continue
         with socket.socket(socket.AF_INET6) as probe:
             probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

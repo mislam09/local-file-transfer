@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_GENERATOR: Ninja
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86-64 GCC, os: ubuntu-24.04, cxx: g++, cc: gcc }
+          - { name: Linux arm64 Clang, os: ubuntu-24.04-arm, cxx: clang++, cc: clang }
+          - { name: macOS arm64, os: macos-15, cxx: clang++, cc: clang }
+          - { name: macOS x86-64, os: macos-15-intel, cxx: clang++, cc: clang }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CXX: ${{ matrix.cxx }}
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install packages
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ninja-build libsodium-dev
+            sudo mkdir -m 777 /mnt/small
+            sudo mount -t tmpfs -o size=32m,mode=1777 tmpfs /mnt/small
+            echo LFT_SMALL_DISK=/mnt/small >> "$GITHUB_ENV"
+          else
+            brew install --quiet ninja libsodium
+          fi
+      - name: Build
+        run: |
+          cmake -B build -DLFT_SODIUM=SYSTEM -DLFT_WARNINGS_AS_ERRORS=ON
+          cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 3
+
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: ["address,undefined", thread]
+    name: Sanitizers (${{ matrix.sanitize }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CXX: clang++
+      CC: clang
+      ASAN_OPTIONS: detect_leaks=1:detect_stack_use_after_return=1
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ninja-build libsodium-dev
+          # ThreadSanitizer cannot map its shadow memory with the default address randomisation.
+          sudo sysctl vm.mmap_rnd_bits=28
+      - name: Build
+        run: |
+          cmake -B build -DLFT_SANITIZE=${{ matrix.sanitize }}
+          cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 3
+
+  fuzz:
+    name: Fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CXX: clang++
+      CC: clang
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ninja-build libsodium-dev
+      - name: Build
+        run: |
+          cmake -B build -DLFT_BUILD_TESTS=OFF -DLFT_BUILD_FUZZERS=ON -DLFT_SANITIZE=address,undefined
+          cmake --build build
+      - name: Fuzz the message decoder
+        run: build/fuzz/fuzz_messages -max_total_time=60 -max_len=8192 -print_final_stats=1
+      - name: Fuzz the path rules
+        run: build/fuzz/fuzz_paths -max_total_time=30 -print_final_stats=1
+
+  pinned-libsodium:
+    name: Pinned libsodium and install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: build/libsodium
+          key: libsodium-${{ runner.os }}-${{ hashFiles('cmake/Sodium.cmake') }}
+      - name: Install packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ninja-build
+      - name: Build and install
+        run: |
+          cmake -B build -DLFT_SODIUM=PINNED -DCMAKE_INSTALL_PREFIX="$PWD/installed"
+          cmake --build build
+          cmake --install build
+          installed/bin/lft --version
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure -R unit
