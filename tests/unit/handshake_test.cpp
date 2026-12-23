@@ -177,8 +177,8 @@ void present(Socket socket, bool as_client, const DeviceKey& claimed, const Iden
   const auto derive = as_client ? crypto_kx_client_session_keys : crypto_kx_server_session_keys;
   REQUIRE(derive(receive.data(), send.data(), public_key.data(), secret_key.data(),
                  peer_hello.data() + 6) == 0);
-  const Digest hellos = hash_parts("lft v1 hellos", {as_client ? hello : peer_hello,
-                                                     as_client ? peer_hello : hello});
+  const Digest hellos =
+      hash_parts("lft v1 hellos", {as_client ? hello : peer_hello, as_client ? peer_hello : hello});
   ChannelKey send_key;
   ChannelKey receive_key;
   const std::string up = "lft v1 handshake client to server";
@@ -244,12 +244,23 @@ TEST_CASE("nobody can present the key of another device") {
   CHECK_FALSE(meet(false, bob, [&](const Digest& hellos, const DeviceKey&) {
     return server(hellos, eve.key());
   }));
-  CHECK_FALSE(meet(true, bob, [&](const Digest&, const DeviceKey& peer) {
-    return client(Digest{}, peer);
-  }));
-  CHECK_FALSE(meet(false, bob, [&](const Digest&, const DeviceKey& peer) {
-    return server(Digest{}, peer);
-  }));
+  CHECK_FALSE(meet(true, bob,
+                   [&](const Digest&, const DeviceKey& peer) { return client(Digest{}, peer); }));
+  CHECK_FALSE(meet(false, bob,
+                   [&](const Digest&, const DeviceKey& peer) { return server(Digest{}, peer); }));
+}
+
+TEST_CASE("a peer cannot use a name that hides something") {
+  const Identity alice = Identity::generate("alice");
+  for (const char* name : {"", "studio\x1b[2J", "studio\xE2\x80\x8B", "\xFF"}) {
+    Wire wire;
+    const Identity peer = Identity::generate(name);
+    std::thread other(
+        [&] { attempt([&] { return client_handshake(wire.client_socket(), peer); }); });
+    CHECK(error_kind([&] { server_handshake(wire.server_socket(), alice); }) ==
+          ErrorKind::protocol);
+    other.join();
+  }
 }
 
 TEST_CASE("other programs and other versions are told apart") {

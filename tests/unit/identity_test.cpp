@@ -37,13 +37,14 @@ TEST_CASE("the identity is created once and then reused") {
   const DeviceKey key = Identity::load_or_create(config).key();
   CHECK(Identity::load_or_create(config).key() == key);
 
-  struct stat info {};
+  struct stat info{};
   REQUIRE(::stat((config / "secret-key").c_str(), &info) == 0);
   CHECK((info.st_mode & 0777) == 0600);
 
   set_device_name(config, "studio");
   CHECK(Identity::load_or_create(config).name() == "studio");
   CHECK(error_kind([&] { set_device_name(config, "bad\nname"); }) == ErrorKind::usage);
+  CHECK(error_kind([&] { set_device_name(config, "studio\xE2\x80\x8B"); }) == ErrorKind::usage);
   CHECK(error_kind([&] { set_device_name(config, std::string(65, 'x')); }) == ErrorKind::usage);
 }
 

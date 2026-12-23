@@ -12,6 +12,10 @@ namespace lft {
 // a peer or from a file name goes through this before it reaches a terminal.
 std::string printable(std::string_view text);
 
+// True when the text has characters that show nothing or look like an ordinary space. Two names
+// that differ only by those cannot be told apart. Invalid UTF-8 counts as visible.
+bool has_invisible_characters(std::string_view text);
+
 std::string json_string(std::string_view text);
 
 // Decimal units, matching how network speeds and disk sizes are usually quoted.

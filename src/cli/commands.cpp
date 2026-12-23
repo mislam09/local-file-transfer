@@ -267,7 +267,7 @@ int manage_peers(std::span<char* const> words, const Cancel&) {
   if (words_given.size() == 3 && words_given[0] == "add") {
     const std::string& name = words_given[1];
     if (!is_valid_device_name(name)) {
-      throw Error(ErrorKind::usage, "a device name needs 1 to 64 printable bytes");
+      throw Error(ErrorKind::usage, std::string(kDeviceNameRule));
     }
     const auto key = parse_device_id(words_given[2]);
     if (!key) throw Error(ErrorKind::usage, "that is not a complete device ID");

@@ -21,8 +21,11 @@ std::string format_device_id(const DeviceKey& key);
 // Accepts any case, with or without dashes and spaces. Rejects text that is not a valid public key.
 std::optional<DeviceKey> parse_device_id(std::string_view text);
 
-// Checks the length and rejects empty names, control characters and invalid UTF-8.
+// A name identifies a device to its user, so it must not hide anything: control characters,
+// invisible characters and invalid UTF-8 are rejected.
 bool is_valid_device_name(std::string_view name);
+inline constexpr std::string_view kDeviceNameRule =
+    "a device name needs 1 to 64 bytes of visible text";
 
 class Identity {
  public:

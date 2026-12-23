@@ -67,7 +67,7 @@ std::optional<DeviceKey> parse_device_id(std::string_view text) {
 
 bool is_valid_device_name(std::string_view name) {
   return !name.empty() && name.size() <= kMaxDeviceName && printable(name) == name &&
-         name.front() != ' ' && name.back() != ' ';
+         !has_invisible_characters(name) && name.front() != ' ' && name.back() != ' ';
 }
 
 Identity::Identity(Bytes seed) {
@@ -94,7 +94,7 @@ Identity Identity::load_or_create(const std::filesystem::path& directory) {
 
   Secret<crypto_sign_SEEDBYTES> seed;
   if (auto content = read_small_file(path, 256)) {
-    struct stat info {};
+    struct stat info{};
     if (::stat(path.c_str(), &info) == 0 && (info.st_mode & 077) != 0) {
       throw Error(ErrorKind::io,
                   path.string() + " can be read by other users. Run: chmod 600 " + path.string());
@@ -131,7 +131,7 @@ Signature Identity::sign(Bytes message) const {
 
 void set_device_name(const std::filesystem::path& directory, std::string_view name) {
   if (!is_valid_device_name(name)) {
-    throw Error(ErrorKind::usage, "a device name needs 1 to 64 printable bytes");
+    throw Error(ErrorKind::usage, std::string(kDeviceNameRule));
   }
   write_file_atomically(directory / "name", std::string(name) + "\n", 0644);
 }

@@ -1,9 +1,11 @@
 #include "base/text.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 namespace lft {
 namespace {
@@ -45,6 +47,20 @@ bool is_unsafe_to_print(char32_t c) {
          (c >= 0x2066 && c <= 0x2069);           // bidi isolates
 }
 
+// Unicode's Default_Ignorable_Code_Point and White_Space properties without the ordinary space,
+// the annotation marks and the empty braille pattern.
+constexpr auto kInvisible = std::to_array<std::pair<char32_t, char32_t>>(
+    {{0x0009, 0x000D},   {0x0085, 0x0085},   {0x00A0, 0x00A0},  {0x00AD, 0x00AD}, {0x034F, 0x034F},
+     {0x061C, 0x061C},   {0x115F, 0x1160},   {0x1680, 0x1680},  {0x17B4, 0x17B5}, {0x180B, 0x180F},
+     {0x2000, 0x200F},   {0x2028, 0x202F},   {0x205F, 0x206F},  {0x2800, 0x2800}, {0x3000, 0x3000},
+     {0x3164, 0x3164},   {0xFE00, 0xFE0F},   {0xFEFF, 0xFEFF},  {0xFFA0, 0xFFA0}, {0xFFF0, 0xFFFB},
+     {0x1BCA0, 0x1BCA3}, {0x1D173, 0x1D17A}, {0xE0000, 0xE0FFF}});
+
+bool is_invisible(char32_t c) {
+  return std::ranges::any_of(
+      kInvisible, [c](const auto& range) { return c >= range.first && c <= range.second; });
+}
+
 void append_hex_escape(std::string& out, unsigned char byte) {
   std::array<char, 5> escape{};
   std::snprintf(escape.data(), escape.size(), "\\x%02x", byte);
@@ -69,6 +85,15 @@ std::string printable(std::string_view text) {
     text.remove_prefix(length);
   }
   return out;
+}
+
+bool has_invisible_characters(std::string_view text) {
+  while (!text.empty()) {
+    const CodePoint c = decode_utf8(text);
+    if (c.length != 0 && is_invisible(c.value)) return true;
+    text.remove_prefix(std::max<std::size_t>(c.length, 1));
+  }
+  return false;
 }
 
 std::string json_string(std::string_view text) {

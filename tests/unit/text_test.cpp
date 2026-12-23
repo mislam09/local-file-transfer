@@ -16,6 +16,19 @@ TEST_CASE("printable text cannot control the terminal") {
   CHECK(printable("\xC0\xAF") == "\\xc0\\xaf");                         // overlong slash
 }
 
+TEST_CASE("invisible characters are found") {
+  CHECK_FALSE(has_invisible_characters("my laptop"));
+  CHECK_FALSE(has_invisible_characters("B\xC3\xBCro \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x92\xBB"));
+  CHECK_FALSE(has_invisible_characters("\xFF\xE2\x80"));
+  CHECK(has_invisible_characters("beta\xE2\x80\x8B"));  // zero-width space
+  CHECK(has_invisible_characters("be\xE2\x81\xA0ta"));  // word joiner
+  CHECK(has_invisible_characters("beta\xC2\xA0"));      // no-break space
+  CHECK(
+      has_invisible_characters("\xEF\xBB\xBF"
+                               "beta"));                    // byte order mark
+  CHECK(has_invisible_characters("beta\xF3\xA0\x81\xA1"));  // tag character
+}
+
 TEST_CASE("JSON strings stay valid for any input") {
   CHECK(json_string("a\"b\\c\n") == "\"a\\\"b\\\\c\\u000a\"");
   CHECK(json_string("\xFFz") == "\"\\ufffdz\"");
