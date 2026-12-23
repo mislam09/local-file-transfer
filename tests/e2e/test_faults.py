@@ -139,6 +139,15 @@ class Network(TransferTest):
         self.assertEqual(progress, sorted(progress))
         self.assert_same_tree()
 
+    def test_many_cuts_are_repaired_while_the_file_gets_further(self):
+        """Together they take longer than --retry, which only limits the time without progress."""
+        write_random(self.source / "f", 60_000_000)
+        proxy = self.proxied([Fault(cut_at=6_000_000)] * 20)
+        result = self.send(proxy, "--retry", "1")
+        # The first pause of a quarter of a second is never the last one.
+        self.assertGreaterEqual(result.stderr.count("Reconnecting"), 8)
+        self.assert_same_tree()
+
     def test_a_cut_of_the_idle_primary_connection_is_repaired(self):
         """One connection has nothing left to send while another one is busy with a large file."""
         write_random(self.source / "a", 4_000_000)

@@ -86,12 +86,13 @@ class Device:
         self.id = self.run("id", "--name", name).stdout.splitlines()[1]
 
     def run(self, *arguments, timeout=120, **options):
-        return subprocess.run([self.binary, *map(str, arguments)], env=self.environment, text=True,
-                              capture_output=True, timeout=timeout, **options)
+        return subprocess.run([self.binary, *map(str, arguments)], env=self.environment,
+                              text=True, capture_output=True, timeout=timeout, **options)
 
     def start(self, *arguments, **options):
-        return subprocess.Popen([self.binary, *map(str, arguments)], env=self.environment, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+        return subprocess.Popen([self.binary, *map(str, arguments)], env=self.environment,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                **options)
 
     def trust(self, other, address=None):
         extra = ["--address", address] if address else []
