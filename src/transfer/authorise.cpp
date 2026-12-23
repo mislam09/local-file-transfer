@@ -89,11 +89,11 @@ Peer authorise(Session& session, Role role, const Identity& identity, PeerStore&
   PairingRequest request{session.peer_name, session.peer_key, channel.socket().peer_address(),
                          agree_on_code(session, role), name_warning(session, peers, address)};
   channel.socket().set_deadline({});
-  bool approved = true;
-  if (ours == TrustState::ask) {
-    approved = approver.approve(request);
-  } else {
+  bool approved = ours == TrustState::trusted;
+  if (approved) {
     approver.show_code(request);
+  } else {
+    approved = approver.approve(request);
   }
   send_message(channel, PairAnswer{approved});
   if (!approved) {

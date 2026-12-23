@@ -63,10 +63,10 @@ The sender offers a path, size, modification time and permission bits. It offers
 To compare, both sides hash their file. The sender names its digest and the receiver only answers
 whether the files are equal, so a sender cannot collect digests of files that it does not have.
 
-To resume, the sender hashes its own first N bytes. If they differ, the source has changed and it starts
-from zero. After the data it sends the digest of the whole file, and checks that size and time are
-still those that it offered. If they are not, it tells the receiver to drop the data and tries the
-file again, at most three times.
+To resume, the sender hashes its own first N bytes. If the digests differ, the source has changed
+and it starts from zero. After the data it sends the digest of the whole file, and checks that size
+and time are still those that it offered. If they are not, it tells the receiver to drop the data
+and tries the file again, at most three times.
 
 A side that hashes or waits sends a keep-alive every two seconds. A side that hears nothing for 30
 seconds (`--timeout`) closes the connection.

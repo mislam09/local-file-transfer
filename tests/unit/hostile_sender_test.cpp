@@ -363,6 +363,26 @@ TEST_CASE("a nonce that differs from the committed one ends the first contact wi
   CHECK(person.codes.empty());
 }
 
+TEST_CASE("a stranger cannot start pairing when nobody is there to approve it") {
+  LiveReceiver target;
+  const Identity stranger = Identity::generate("stranger");
+  Cancel cancel;
+  Session session = client_handshake(
+      Socket::connect({"127.0.0.1", target.port}, std::chrono::seconds(5), cancel), stranger);
+  SecureChannel& channel = session.channel;
+  const PairingNonce nonce = make_pairing_nonce();
+  CHECK(test::error_kind([&] {
+          send_message(channel, Trust{TrustState::trusted});
+          CHECK(expect_message<Trust>(channel).state == TrustState::refuse);
+          send_message(channel, PairCommit{commit_to_nonce(session.transcript, nonce)});
+          expect_message<PairNonce>(channel);
+          send_message(channel, PairNonce{nonce});
+          send_message(channel, PairAnswer{true});
+          expect_message<PairAnswer>(channel);
+        }) == ErrorKind::network);
+  CHECK_FALSE(target.peers.find(stranger.key()));
+}
+
 TEST_CASE("a device is trusted only after both sides have confirmed the same code") {
   TrustingPerson person;
   LiveReceiver target(&person);
