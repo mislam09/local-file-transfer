@@ -144,30 +144,32 @@ recovery, and what happens with existing files, unusual names, permissions and l
 
 Measured over loopback on an Apple M6 (12 cores, macOS 27.2) on 2026-12-23 with a release build and
 `python3 bench/bench.py build/lft`. Each figure is the median of three runs. The machine was also
-doing other work (load average 9 to 13), which moves the figures: in four runs of the script on that
-day the 4 GB file gave between 295 and 538 MB/s.
+doing other work (load average 3 to 7), which moves the figures: in five runs of the script on that
+day, four of them with version 0.1.0 and more other work, the 4 GB file gave between 295 and
+586 MB/s.
 
 | Data | Method | MB/s | Files/s | Peak memory, sender / receiver |
 | --- | --- | ---: | ---: | ---: |
-| One 4 GB file | lft | 335 | | 4.8 MB / 4.4 MB |
-| | read, write and flush on the same disk | 2284 | | |
-| | plain TCP from memory cache, not stored | 4873 | | |
-| Eight 250 MB files | lft, 1 stream | 322 | | 4.8 MB / 4.7 MB |
-| | lft, 2 streams | 570 | | 6.5 MB / 5.6 MB |
-| | lft, 4 streams (default) | 1287 | | 10.2 MB / 8.7 MB |
-| | lft, 8 streams | 1223 | | 14.8 MB / 14.3 MB |
-| | read, write and flush on the same disk | 5282 | | |
-| 5000 files of 4 kB | lft, 1 stream | 7 | 1695 | 5.1 MB / 4.5 MB |
-| | lft, 2 streams | 13 | 3154 | 6.6 MB / 5.6 MB |
-| | lft, 4 streams (default) | 15 | 3718 | 10.7 MB / 8.8 MB |
-| | lft, 8 streams | 15 | 3678 | 16.5 MB / 13.8 MB |
-| | read, write and flush on the same disk | 40 | 9723 | |
+| One 4 GB file | lft | 586 | | 4.5 MB / 4.4 MB |
+| | read, write and flush on the same disk | 5544 | | |
+| | plain TCP from memory cache, not stored | 8367 | | |
+| Eight 250 MB files | lft, 1 stream | 474 | | 4.8 MB / 4.7 MB |
+| | lft, 2 streams | 932 | | 6.6 MB / 6.1 MB |
+| | lft, 4 streams (default) | 1259 | | 9.6 MB / 9.7 MB |
+| | lft, 8 streams | 1556 | | 16.7 MB / 14.2 MB |
+| | read, write and flush on the same disk | 6938 | | |
+| 5000 files of 4 kB | lft, 1 stream | 8 | 2046 | 5.1 MB / 4.5 MB |
+| | lft, 2 streams | 15 | 3612 | 6.6 MB / 5.6 MB |
+| | lft, 4 streams (default) | 19 | 4651 | 9.9 MB / 8.3 MB |
+| | lft, 8 streams | 20 | 4901 | 17.1 MB / 14.9 MB |
+| | read, write and flush on the same disk | 35 | 8459 | |
 
 **These are not network results.** Loopback has no real link, and both ends share one processor. The
 figures show the cost of encryption, hashing and storage. They suggest that this machine is fast
 enough for a 2.5 Gbit/s link (about 300 MB/s) and not for a 10 Gbit/s link with a single file.
 
-Single runs between two Linux containers on that machine, with an emulated link (`tc netem`):
+Single runs between two Linux containers on that machine, with an emulated link (`tc netem`) and a
+build from shortly before version 0.1.0:
 
 | Link | Data | Streams | Result |
 | --- | --- | ---: | ---: |
@@ -187,10 +189,11 @@ cmake --build build
 ctest --test-dir build --output-on-failure -j 4
 ```
 
-This takes about a minute and needs Python 3.9 or later. The end-to-end tests run real processes:
+This takes one to two minutes and needs Python 3.9 or later. The end-to-end tests run real processes:
 they kill the sender and the receiver with `SIGKILL` at random moments and check every published
-file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, fill up
-a small disk and write to FAT and HFS+ drives (HFS+ only on macOS). CI runs all of this on Linux
+file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, delay
+the flushes of the receiving disk, fill up a small disk, and write to drives with FAT, HFS+ and
+case-sensitive APFS (the last two only on macOS). CI runs all of this on Linux
 (x86-64, arm64) and macOS (Intel, Apple silicon). It also runs the tests under AddressSanitizer,
 UndefinedBehaviorSanitizer and ThreadSanitizer, and fuzzes the message decoder and the path rules.
 
