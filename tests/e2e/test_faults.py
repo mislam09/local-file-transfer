@@ -203,17 +203,20 @@ class Disk(TransferTest):
         self.assertLessEqual(summary["bytes_transferred"], 4_000_000)
         self.assert_same_tree()
 
-    def small_disk(self):
-        """A directory on a file system with about 30 MB, or a skipped test."""
-        prepared = os.environ.get("LFT_SMALL_DISK")
-        if prepared:
+    def disk(self, variable, macos_type):
+        """A directory on a special file system of 32 MB.
+
+        On macOS a disk image is made for the test. Elsewhere mounting needs privileges, so the
+        environment variable has to name a mounted one, or the test is skipped.
+        """
+        if prepared := os.environ.get(variable):
             directory = Path(tempfile.mkdtemp(dir=prepared))
             self.addCleanup(shutil.rmtree, directory)
             return directory
         if sys.platform != "darwin":
-            self.skipTest("LFT_SMALL_DISK does not name a small file system")
+            self.skipTest(f"{variable} is not set")
         image, mount = self.base / "disk.dmg", self.base / "disk"
-        subprocess.run(["hdiutil", "create", "-size", "32m", "-fs", "HFS+J", "-volname", "lft",
+        subprocess.run(["hdiutil", "create", "-size", "32m", "-fs", macos_type, "-volname", "LFT",
                         "-quiet", image], check=True)
         subprocess.run(["hdiutil", "attach", "-nobrowse", "-quiet", "-mountpoint", mount, image],
                        check=True)
@@ -222,7 +225,7 @@ class Disk(TransferTest):
         return mount
 
     def test_full_disk(self):
-        disk = self.small_disk()
+        disk = self.disk("LFT_SMALL_DISK", "HFS+J")
         self.destination = disk / "in"
         write_random(self.source / "fits", 12_000_000)
         write_random(self.source / "never-fits", 100_000_000)
@@ -243,6 +246,31 @@ class Disk(TransferTest):
         (self.destination / "source/fits").unlink()
         self.send(receiver, items=[pair])
         self.assert_same_tree(pair)
+        receiver.stop()
+
+    def test_fat_disk(self):
+        """FAT has no permissions, coarse times, no exclusive rename and ignores letter case."""
+        self.destination = self.disk("LFT_FAT_DISK", "ExFAT") / "in"
+        write_random(self.source / "sub/large", 6_000_000)
+        (self.source / "Readme").write_text("mine")
+        (self.source / "Readme").chmod(0o400)
+        (self.source / "empty").touch()
+        receiver = self.receive()
+        self.send(receiver)
+        summary = json.loads(self.send(receiver, "--json").stdout.splitlines()[-1])
+        self.assertEqual((summary["files_unchanged"], summary["bytes_transferred"]), (3, 0))
+        for path in self.source.rglob("*"):
+            if path.is_file():
+                copy = self.destination / "source" / path.relative_to(self.source)
+                self.assertEqual(copy.read_bytes(), path.read_bytes())
+        receiver.stop()
+        self.assertFalse((self.destination / ".lft-partial").exists())
+
+        (self.source / "Readme").rename(self.source / "aside")
+        (self.source / "aside").rename(self.source / "README")
+        receiver = self.receive("--replace")
+        result = self.send(receiver, expect=1)
+        self.assertIn("cannot tell this name apart from the existing 'Readme'", result.stderr)
         receiver.stop()
 
 

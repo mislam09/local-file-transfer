@@ -82,7 +82,8 @@ point back.
 
 A finished file is checked against the sender's digest, given its permissions and time, flushed
 (`fsync`, or `F_BARRIERFSYNC` on macOS), and renamed to its final name. Without `--replace` the
-rename itself refuses to overwrite. At the end of a transfer the receiver flushes the file system
+rename itself refuses to overwrite. FAT and exFAT have no such rename; there the receiver checks
+first and then renames, which leaves a tiny gap for other programs. At the end of a transfer the receiver flushes the file system
 before it confirms.
 
 ## Paths
@@ -107,6 +108,7 @@ be a link, since the user chose it.
 | Empty files and directories | Transferred |
 | Permissions | The `rwx` bits, reduced by the receiver's umask; set-ID and sticky bits are dropped; the owner keeps full access to directories |
 | Modification time | Kept for files, not for directories |
+| File system that cannot store permissions or exact times | The contents are kept and the values it refuses are dropped |
 | Symbolic links inside a sent directory, sockets, FIFOs, devices | Skipped and counted |
 | Symbolic link named on the command line | Its target is sent under the link's name |
 | Hard links, sparse files, extended attributes, ACLs | Not preserved; contents are sent in full |

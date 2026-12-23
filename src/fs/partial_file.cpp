@@ -204,10 +204,13 @@ void PartialFile::seal(mode_t mode) {
   times[0].tv_nsec = UTIME_OMIT;
   times[1].tv_sec = static_cast<time_t>(seconds);
   times[1].tv_nsec = static_cast<long>(nanoseconds);
-  if (::fchmod(data_.get(), (mode & 0777) & ~destination_.umask_bits()) != 0) {
+  // The file belongs to this process, so a refusal means that the file system (FAT, for example)
+  // cannot store the value. The contents matter more.
+  auto applied = [](int status) { return status == 0 || errno == EPERM || errno == ENOTSUP; };
+  if (!applied(::fchmod(data_.get(), (mode & 0777) & ~destination_.umask_bits()))) {
     throw_errno(ErrorKind::io, "cannot set permissions");
   }
-  if (::futimens(data_.get(), times.data()) != 0) {
+  if (!applied(::futimens(data_.get(), times.data()))) {
     throw_errno(ErrorKind::io, "cannot set the modification time");
   }
   if (!flush_file(data_.get())) throw_errno(ErrorKind::io, "write failed");

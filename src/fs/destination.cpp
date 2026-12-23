@@ -30,19 +30,32 @@ mode_t current_umask() {
   return value;
 }
 
+bool is_unsupported(int error) {
+  return error == ENOTSUP || error == EOPNOTSUPP || error == EINVAL || error == ENOSYS ||
+         error == EPERM;
+}
+
 int rename_no_replace(int from_dir, const char* from, int to_dir, const char* to) {
 #ifdef __APPLE__
-  const int status = ::renameatx_np(from_dir, from, to_dir, to, RENAME_EXCL);
+  const long status = ::renameatx_np(from_dir, from, to_dir, to, RENAME_EXCL);
 #else
   const long status = ::syscall(SYS_renameat2, from_dir, from, to_dir, to, RENAME_NOREPLACE);
 #endif
   if (status == 0) return 0;
-  if (errno != ENOTSUP && errno != EINVAL && errno != ENOSYS) return errno;
-  // File systems without an exclusive rename (some network and FUSE mounts): link() also refuses to
-  // overwrite. If hard links are missing too, the error is reported.
-  if (::linkat(from_dir, from, to_dir, to, 0) != 0) return errno;
-  ::unlinkat(from_dir, from, 0);
-  return 0;
+  if (!is_unsupported(errno)) return errno;
+
+  // Some network and FUSE file systems lack an exclusive rename, but link() does not overwrite.
+  if (::linkat(from_dir, from, to_dir, to, 0) == 0) {
+    ::unlinkat(from_dir, from, 0);
+    return 0;
+  }
+  if (!is_unsupported(errno)) return errno;
+
+  // FAT and exFAT have neither. The caller serialises renames of this program, so only another
+  // program that creates the same name at this very moment could still be overwritten.
+  struct stat info{};
+  if (::fstatat(to_dir, to, &info, AT_SYMLINK_NOFOLLOW) == 0) return EEXIST;
+  return ::renameat(from_dir, from, to_dir, to) == 0 ? 0 : errno;
 }
 
 }  // namespace

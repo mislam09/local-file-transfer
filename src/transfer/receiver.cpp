@@ -44,6 +44,12 @@ class IncomingSession {
         peer_name_(peer_name),
         heartbeat_(channel_) {}
 
+  ~IncomingSession() {
+    while (!incoming_.empty()) drop(incoming_.begin()->first);
+  }
+  IncomingSession(const IncomingSession&) = delete;
+  IncomingSession& operator=(const IncomingSession&) = delete;
+
   void run() {
     begin_ = expect_message<Begin>(channel_);
     transfer_ = receiver_.join_transfer(peer_key_, peer_name_, begin_);
@@ -81,6 +87,7 @@ class IncomingSession {
     std::unique_ptr<PartialFile> partial;
     std::uint64_t resume_offset = 0;
     bool awaiting_comparison = false;
+    std::uint64_t counted = 0;  // this file's share of IncomingTransfer::bytes_done
   };
 
   [[noreturn]] static void out_of_order() {
@@ -113,6 +120,19 @@ class IncomingSession {
     send_message(channel_, result);
   }
 
+  void count(Incoming& incoming, std::uint64_t bytes) {
+    incoming.counted += bytes;
+    transfer_->bytes_done += bytes;
+  }
+
+  // Forgets a file that was not received, including its share of the progress.
+  void drop(std::uint64_t index) {
+    const auto found = incoming_.find(index);
+    if (found == incoming_.end()) return;
+    transfer_->bytes_done -= found->second.counted;
+    incoming_.erase(found);
+  }
+
   // Runs one step for a file. A local problem ends that file and not the connection.
   template <typename Step>
   void guarded(const Offer& offer, Step&& step) {
@@ -125,7 +145,7 @@ class IncomingSession {
         current_.reset();
         discarding_ = true;
       }
-      incoming_.erase(copy.index);
+      drop(copy.index);
       finish_file(copy, FileStatus::failed, error.what());
     }
   }
@@ -160,7 +180,7 @@ class IncomingSession {
       const UniqueFd fd = receiver_.destination_.open_existing(location);
       Hasher hasher;
       if (hash_file(fd.get(), 0, offer.size, hasher, tick())) {
-        incoming_.emplace(offer.index, Incoming{offer, {}, {}, 0, true});
+        incoming_.emplace(offer.index, Incoming{offer, {}, {}, 0, true, 0});
         send_message(channel_, Decision{offer.index, Action::compare, 0, hasher.digest()});
         return;
       }
@@ -190,7 +210,7 @@ class IncomingSession {
     const std::string key = partial_key(peer_key_, offer.path);
     auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
     if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
-    Incoming incoming{offer, std::move(claim), {}, 0, false};
+    Incoming incoming{offer, std::move(claim), {}, 0, false, 0};
 
     Decision decision{offer.index, Action::send, 0, {}};
     // New files are created only when their data arrives, which keeps few descriptors open.
@@ -244,7 +264,7 @@ class IncomingSession {
     guarded(incoming.offer, [&] {
       if (!incoming.partial) open_partial(incoming);
       if (start.offset == 0 && incoming.partial->length() != 0) incoming.partial->restart();
-      transfer_->bytes_done += start.offset;
+      count(incoming, start.offset);
     });
   }
 
@@ -257,7 +277,7 @@ class IncomingSession {
     }
     guarded(incoming.offer, [&] {
       incoming.partial->append(data.bytes);
-      transfer_->bytes_done += data.bytes.size();
+      count(incoming, data.bytes.size());
       transfer_->bytes_transferred += data.bytes.size();
     });
   }
@@ -278,7 +298,8 @@ class IncomingSession {
       const auto refusal = publish(incoming);
       const Offer offer = incoming.offer;
       current_.reset();
-      incoming_.erase(offer.index);
+      if (!refusal) incoming.counted = 0;  // stays in the total
+      drop(offer.index);
       finish_file(offer, refusal ? FileStatus::conflict : FileStatus::received,
                   refusal.value_or(""));
     });
@@ -315,7 +336,7 @@ class IncomingSession {
     if (std::exchange(discarding_, false)) return;
     if (!current_) out_of_order();
     incoming_.at(*current_).partial->discard();
-    incoming_.erase(*current_);
+    drop(*current_);
     current_.reset();
   }
 

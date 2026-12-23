@@ -37,10 +37,15 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends ninja-build libsodium-dev
-            sudo mkdir -m 777 /mnt/small
+            sudo apt-get install -y -qq --no-install-recommends ninja-build libsodium-dev dosfstools
+            # Small file systems for the disk tests. On macOS the tests make their own.
+            sudo mkdir /mnt/small /mnt/fat
             sudo mount -t tmpfs -o size=32m,mode=1777 tmpfs /mnt/small
+            truncate -s 32M "$RUNNER_TEMP/fat.img"
+            sudo mkfs.vfat "$RUNNER_TEMP/fat.img"
+            sudo mount -o loop,uid="$(id -u)" "$RUNNER_TEMP/fat.img" /mnt/fat
             echo LFT_SMALL_DISK=/mnt/small >> "$GITHUB_ENV"
+            echo LFT_FAT_DISK=/mnt/fat >> "$GITHUB_ENV"
           else
             brew install --quiet ninja libsodium
           fi
