@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 
 #include <algorithm>
+#include <deque>
 #include <optional>
 #include <system_error>
 #include <thread>
@@ -20,6 +21,8 @@ constexpr std::size_t kMaxConnections = 80;
 // Connections that have not proved to be a trusted device yet.
 constexpr std::ptrdiff_t kMaxPending = 16;
 constexpr std::size_t kMaxRememberedTransfers = 256;
+// Lost connections leave their recent results behind. This only limits memory.
+constexpr std::size_t kMaxRecentResults = 4096;
 
 // Partial files are kept per sender, so one device cannot continue or damage another's data.
 std::string partial_key(const DeviceKey& peer, const std::string& path) {
@@ -109,19 +112,43 @@ class IncomingSession {
   SourceStamp stamp(const Offer& offer) const { return {offer.size, offer.modified_ns}; }
 
   void finish_file(const Offer& offer, FileStatus status, std::string reason = {}) {
-    const Result result{offer.index, status, std::move(reason)};
-    if (status == FileStatus::conflict || status == FileStatus::failed) {
-      ++transfer_->refused;
-    } else if (offer.kind == EntryKind::file) {
-      if (status == FileStatus::unchanged) {
-        ++transfer_->files_unchanged;
-        transfer_->bytes_done += offer.size;
-      } else {
-        ++transfer_->files_received;
+    const auto key = std::pair(offer.kind, offer.index);
+    bool repeated = false;
+    {
+      const std::lock_guard lock(transfer_->recent_mutex);
+      auto& recent = transfer_->recent;
+      if (const auto earlier = recent.find(key); earlier != recent.end()) {
+        const FileStatus before = earlier->second.status;
+        // The file is here because this transfer brought it.
+        if (status == FileStatus::unchanged && before == FileStatus::received) status = before;
+        repeated = status == before;
+        count_result(offer.kind, earlier->second, -1);
+        recent.erase(earlier);
+      }
+      const IncomingTransfer::Counted counted{status, offer.size};
+      count_result(offer.kind, counted, +1);
+      if (recent.size() < kMaxRecentResults) recent.emplace(key, counted);
+      // The sender waits for at most this many results, so it has seen the older ones.
+      own_results_.push_back(key);
+      if (own_results_.size() > kMaxOutstandingOffers) {
+        recent.erase(own_results_.front());
+        own_results_.pop_front();
       }
     }
-    receiver_.events_.file_finished(offer, result);
+    const Result result{offer.index, status, std::move(reason)};
+    if (!repeated) receiver_.events_.file_finished(offer, result);
     send_message(channel_, result);
+  }
+
+  void count_result(EntryKind kind, const IncomingTransfer::Counted& result, int change) {
+    const auto delta = static_cast<std::uint64_t>(change);
+    if (result.status == FileStatus::conflict || result.status == FileStatus::failed) {
+      transfer_->refused += delta;
+    } else if (kind == EntryKind::file) {
+      const bool received = result.status == FileStatus::received;
+      (received ? transfer_->files_received : transfer_->files_unchanged) += delta;
+      transfer_->bytes_done += delta * result.size;
+    }
   }
 
   void count(Incoming& incoming, std::uint64_t bytes) {
@@ -330,7 +357,6 @@ class IncomingSession {
       const auto refusal = publish(incoming);
       const Offer offer = incoming.offer;
       current_.reset();
-      if (!refusal) incoming.counted = 0;  // stays in the total
       drop(offer.index);
       finish_file(offer, refusal ? FileStatus::conflict : FileStatus::received,
                   refusal.value_or(""));
@@ -391,8 +417,9 @@ class IncomingSession {
   std::shared_ptr<IncomingTransfer> transfer_;
   HashThread hash_thread_;  // shared by the partial files, so it has to outlive them
   std::map<std::uint64_t, Incoming> incoming_;
-  std::optional<std::uint64_t> current_;  // the file whose data is arriving
-  bool discarding_ = false;               // the current file failed; its remaining data is ignored
+  std::deque<std::pair<EntryKind, std::uint64_t>> own_results_;  // keys in transfer_->recent
+  std::optional<std::uint64_t> current_;                         // the file whose data is arriving
+  bool discarding_ = false;  // the current file failed; its remaining data is ignored
   bool finished_ = false;
 };
 

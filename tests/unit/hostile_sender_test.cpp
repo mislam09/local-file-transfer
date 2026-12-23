@@ -36,11 +36,15 @@ struct TrustingPerson : Approver {
 
 struct TotalsOnly : ReceiveEvents {
   std::atomic<std::uint64_t> finished = 0;
+  std::atomic<std::uint64_t> received = 0;
+  std::atomic<std::uint64_t> refused = 0;
   std::atomic<std::uint64_t> bytes_done = 0;
 
   void listening(std::uint16_t, const PartialSummary&) override {}
   void transfer_started(const IncomingTransfer&) override {}
   void transfer_finished(const IncomingTransfer& transfer) override {
+    received = transfer.files_received.load();
+    refused = transfer.refused.load();
     bytes_done = transfer.bytes_done.load();
     ++finished;
   }
@@ -267,6 +271,34 @@ TEST_CASE("bytes received before a reconnect are counted once") {
   }
   CHECK(target.events.finished.load() == 1);
   CHECK(target.events.bytes_done.load() == 3 * kBlock.size());
+}
+
+TEST_CASE("an entry that is offered again counts with its latest result") {
+  LiveReceiver target;
+  const auto file = target.directory / "in" / "f";
+  test::write_file(file, "in the way");
+  Attack first(target);
+  CHECK(first.offer("f").status == FileStatus::conflict);
+  first.session.channel.socket().shutdown();
+  stdfs::remove(file);
+
+  Attack second(target, true, first.id);
+  Hasher hasher;
+  hasher.update(as_bytes("x"));
+  second.accepted_offer(0, "f", 1);
+  second.send(Start{0, 0});
+  second.send(Data{as_bytes("x")});
+  second.send(End{hasher.digest()});
+  CHECK(expect_message<Result>(second.session.channel).status == FileStatus::received);
+  second.session.channel.socket().shutdown();
+
+  Attack third(target, true, first.id);
+  CHECK(third.offer("f").status == FileStatus::received);  // not "unchanged"
+  send_last_message(third.session.channel, Finish{});
+  expect_message<Finished>(third.session.channel);
+  CHECK(target.events.received.load() == 1);
+  CHECK(target.events.refused.load() == 0);
+  CHECK(target.events.bytes_done.load() == 1);
 }
 
 TEST_CASE("a sender learns nothing about an existing file but whether its own is equal") {

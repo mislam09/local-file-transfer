@@ -167,6 +167,20 @@ class Network(TransferTest):
         result = self.send(proxy, "--retry", "3", expect=3)
         self.assertGreater(result.stderr.count("Reconnecting"), 2)
 
+    def test_every_file_counts_once_despite_lost_connections(self):
+        for i in range(2000):
+            write_random(self.source / f"{i % 9}/{i}", 1000 + i)
+        # The first cuts hit some files whose result is on its way back to the sender.
+        proxy = self.proxied([Fault(cut_after=0.05 + i / 100) for i in range(12)], "--once")
+        result = self.send(proxy, "--json")
+        self.assertGreater(proxy.connections, 4)
+        sent = json.loads(result.stdout.splitlines()[-1])
+        received = self.live.wait_for("transfer_finished")
+        self.assertEqual((sent["files_received"], sent["files_unchanged"]), (2000, 0))
+        self.assertEqual((received["files_received"], received["files_unchanged"]), (2000, 0))
+        self.assertEqual(self.live.wait(), 0)
+        self.assert_same_tree()
+
     def test_corrupted_bytes_are_detected_and_sent_again(self):
         write_random(self.source / "f", 20_000_000)
         proxy = self.proxied([Fault(flip_at=at) for at in (900_000, 5_000_000, 300, 50)])

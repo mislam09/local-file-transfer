@@ -44,6 +44,15 @@ struct IncomingTransfer {
   std::atomic<std::uint64_t> bytes_done = 0;         // includes data that did not need sending
   std::atomic<std::uint64_t> bytes_transferred = 0;  // file contents that crossed the network
   std::atomic<int> connections = 0;
+
+  // The latest results of each connection. If it breaks, the sender may not have seen them and
+  // offers those entries again. They must not count twice.
+  struct Counted {
+    FileStatus status;
+    std::uint64_t size;
+  };
+  std::mutex recent_mutex;
+  std::map<std::pair<EntryKind, std::uint64_t>, Counted> recent;  // by kind and index
 };
 
 // Called from several threads at once.
