@@ -1,0 +1,90 @@
+# Builds, tests and packs the program for every supported platform. For a version tag the packages
+# go into a draft release; a person writes the notes and publishes it.
+name: Release packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CMAKE_GENERATOR: Ninja
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An old Ubuntu, because the program needs at least the glibc that it was built with.
+          - { target: linux-x86_64, os: ubuntu-22.04 }
+          - { target: linux-arm64, os: ubuntu-22.04-arm }
+          - { target: macos-arm64, os: macos-15 }
+          - { target: macos-x86_64, os: macos-15-intel }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ninja-build
+          else
+            brew install --quiet ninja
+          fi
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            set -- -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          fi
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DLFT_SODIUM=PINNED "$@"
+          cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 3
+      - name: Pack
+        run: |
+          version=$(build/lft --version | cut -d ' ' -f 2)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The program says $version, the tag says $GITHUB_REF_NAME." >&2
+            exit 1
+          fi
+          name=lft-$version-${{ matrix.target }}
+          mkdir "$name"
+          cmake --install build --strip --prefix "$PWD/installed"
+          cp installed/bin/lft LICENSE README.md "$name"
+          cp build/libsodium/src/libsodium_pinned/LICENSE "$name/LICENSE-libsodium"
+          "$name/lft" --version
+          tar -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: lft-*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create a draft release
+        run: |
+          sha256sum lft-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "" lft-*.tar.gz SHA256SUMS
