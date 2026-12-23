@@ -74,9 +74,8 @@ void truncate_to(int fd, std::uint64_t length) {
 UniqueFd open_state_file(int directory, const std::string& name, int extra_flags) {
   const int flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | extra_flags;
   UniqueFd fd(::openat(directory, name.c_str(), flags, 0600));
-  if (!fd && errno == EACCES) {
-    // A crash between seal() and publish() leaves the final, possibly read-only, permissions.
-    ::fchmodat(directory, name.c_str(), 0600, 0);
+  // A crash between seal() and publish() leaves the final, possibly read-only, permissions.
+  if (!fd && errno == EACCES && ::fchmodat(directory, name.c_str(), 0600, 0) == 0) {
     fd = UniqueFd(::openat(directory, name.c_str(), flags, 0600));
   }
   return fd;
