@@ -1,0 +1,468 @@
+#include "transfer/receiver.h"
+
+#include <fcntl.h>
+
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include "base/error.h"
+#include "base/text.h"
+#include "fs/hash_file.h"
+#include "transfer/heartbeat.h"
+
+namespace lft {
+namespace {
+
+constexpr int kMaxConnections = 64;
+constexpr int kMaxUnauthorised = 16;
+constexpr std::size_t kMaxRememberedTransfers = 256;
+
+// Partial files are kept per sender, so one device cannot continue or damage another's data.
+std::string partial_key(const DeviceKey& peer, const std::string& path) {
+  const Digest digest = hash_parts("lft partial file", {peer, as_bytes(path)});
+  return to_hex(Bytes(digest).first(16));
+}
+
+template <typename... Handlers>
+struct Overloaded : Handlers... {
+  using Handlers::operator()...;
+};
+
+}  // namespace
+
+// The receiving end of one authorised connection.
+class IncomingSession {
+ public:
+  IncomingSession(Receiver& receiver, Session& session, const std::string& peer_name)
+      : receiver_(receiver),
+        channel_(session.channel),
+        peer_key_(session.peer_key),
+        peer_name_(peer_name),
+        heartbeat_(channel_) {}
+
+  void run() {
+    begin_ = expect_message<Begin>(channel_);
+    transfer_ = receiver_.join_transfer(peer_key_, peer_name_, begin_);
+    if (!transfer_) return;
+    const ConnectionCount count(transfer_->connections);
+    send_message(channel_, Ready{});
+    while (!finished_) {
+      const Message message = receive_message(channel_);
+      std::visit(Overloaded{
+                     [&](const Offer& m) { on_offer(m); },
+                     [&](const Compared& m) { on_compared(m); },
+                     [&](const Start& m) { on_start(m); },
+                     [&](const Data& m) { on_data(m); },
+                     [&](const End& m) { on_end(m); },
+                     [&](const Abort&) { on_abort(); },
+                     [&](const Finish&) { on_finish(); },
+                     [&](const KeepAlive&) {},
+                     [&](const auto&) { out_of_order(); },
+                 },
+                 message);
+    }
+  }
+
+ private:
+  struct ConnectionCount {
+    explicit ConnectionCount(std::atomic<int>& value) : counter(value) { ++counter; }
+    ~ConnectionCount() { --counter; }
+    std::atomic<int>& counter;
+  };
+
+  // A file that was offered and has no result yet. The claim outlives the partial file.
+  struct Incoming {
+    Offer offer;
+    std::optional<ActiveFiles::Claim> claim;
+    std::unique_ptr<PartialFile> partial;
+    std::uint64_t resume_offset = 0;
+    bool awaiting_comparison = false;
+  };
+
+  [[noreturn]] static void out_of_order() {
+    throw Error(ErrorKind::protocol, "the peer sent a message out of order");
+  }
+
+  std::function<void()> tick() {
+    return [this] {
+      receiver_.stop_.check();
+      heartbeat_.tick();
+    };
+  }
+
+  SourceStamp stamp(const Offer& offer) const { return {offer.size, offer.modified_ns}; }
+
+  void finish_file(const Offer& offer, FileStatus status, std::string reason = {}) {
+    const Result result{offer.index, status, std::move(reason)};
+    if (offer.kind == EntryKind::file) {
+      switch (status) {
+        case FileStatus::received: ++transfer_->files_received; break;
+        case FileStatus::unchanged:
+          ++transfer_->files_unchanged;
+          transfer_->bytes_done += offer.size;
+          break;
+        case FileStatus::conflict:
+        case FileStatus::failed: ++transfer_->files_refused; break;
+      }
+    }
+    receiver_.events_.file_finished(offer, result);
+    send_message(channel_, result);
+  }
+
+  // Runs one step for a file. A local problem ends that file and not the connection.
+  template <typename Step>
+  void guarded(const Offer& offer, Step&& step) {
+    try {
+      step();
+    } catch (const Error& error) {
+      if (error.kind() != ErrorKind::io) throw;
+      const Offer copy = offer;
+      if (current_ && *current_ == copy.index) {
+        current_.reset();
+        discarding_ = true;
+      }
+      incoming_.erase(copy.index);
+      finish_file(copy, FileStatus::failed, error.what());
+    }
+  }
+
+  void on_offer(const Offer& offer) {
+    if (incoming_.size() >= kMaxOutstandingOffers || incoming_.contains(offer.index)) {
+      out_of_order();
+    }
+    if (const auto reason = reject_path(offer.path, receiver_.options_.path_rules)) {
+      finish_file(offer, FileStatus::failed, *reason);
+      return;
+    }
+    guarded(offer, [&] {
+      if (offer.kind == EntryKind::directory) {
+        receiver_.destination_.make_directory(offer.path, offer.mode);
+        finish_file(offer, FileStatus::received);
+      } else {
+        consider_file(offer);
+      }
+    });
+  }
+
+  void consider_file(const Offer& offer) {
+    const auto location = receiver_.destination_.locate(offer.path);
+    const auto existing = receiver_.destination_.inspect(location);
+    if (existing.found == Destination::Found::file && existing.size == offer.size) {
+      if (existing.modified_ns == offer.modified_ns && !begin_.compare_contents) {
+        finish_file(offer, FileStatus::unchanged);
+        return;
+      }
+      // Same size but another time: often the same file copied by other means.
+      const UniqueFd fd = receiver_.destination_.open_existing(location);
+      Hasher hasher;
+      if (hash_file(fd.get(), 0, offer.size, hasher, tick())) {
+        incoming_.emplace(offer.index, Incoming{offer, {}, {}, 0, true});
+        send_message(channel_, Decision{offer.index, Action::compare, 0, hasher.digest()});
+        return;
+      }
+    }
+    if (const auto reason = conflict(existing)) {
+      finish_file(offer, FileStatus::conflict, *reason);
+      return;
+    }
+    accept_file(offer);
+  }
+
+  std::optional<std::string> conflict(const Destination::Existing& existing) const {
+    switch (existing.found) {
+      case Destination::Found::nothing: return {};
+      case Destination::Found::alias:
+        return "the destination cannot tell this name apart from the existing '" +
+               printable(existing.stored_name) + "'";
+      case Destination::Found::other: return "something that is not a regular file has this name";
+      case Destination::Found::file:
+        if (receiver_.options_.replace_existing) return {};
+        return "a different file already exists";
+    }
+    return {};
+  }
+
+  void accept_file(const Offer& offer) {
+    const std::string key = partial_key(peer_key_, offer.path);
+    auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
+    if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
+    Incoming incoming{offer, std::move(claim), {}, 0, false};
+
+    Decision decision{offer.index, Action::send, 0, {}};
+    // New files are created only when their data arrives, which keeps few descriptors open.
+    if (PartialFile::can_resume(receiver_.destination_, key)) {
+      open_partial(incoming);
+      decision.offset = incoming.resume_offset = incoming.partial->length();
+    }
+    decision.digest = incoming.partial ? incoming.partial->digest() : Hasher().digest();
+
+    const std::uint64_t needed = offer.size - decision.offset;
+    const std::uint64_t available = receiver_.destination_.free_space();
+    if (needed > available) {
+      throw Error(ErrorKind::io, "not enough disk space: " + format_size(needed) + " needed, " +
+                                     format_size(available) + " free");
+    }
+    incoming_.emplace(offer.index, std::move(incoming));
+    send_message(channel_, decision);
+  }
+
+  void open_partial(Incoming& incoming) {
+    incoming.partial = std::make_unique<PartialFile>(
+        receiver_.destination_, partial_key(peer_key_, incoming.offer.path),
+        stamp(incoming.offer), tick());
+  }
+
+  void on_compared(const Compared& compared) {
+    const auto found = incoming_.find(compared.index);
+    if (found == incoming_.end() || !found->second.awaiting_comparison) out_of_order();
+    const Offer offer = found->second.offer;
+    incoming_.erase(found);
+    guarded(offer, [&] {
+      if (compared.equal) {
+        finish_file(offer, FileStatus::unchanged);
+      } else if (!receiver_.options_.replace_existing) {
+        finish_file(offer, FileStatus::conflict, "a different file already exists");
+      } else {
+        accept_file(offer);
+      }
+    });
+  }
+
+  void on_start(const Start& start) {
+    const auto found = incoming_.find(start.index);
+    if (current_ || discarding_ || found == incoming_.end() ||
+        found->second.awaiting_comparison) {
+      out_of_order();
+    }
+    Incoming& incoming = found->second;
+    if (start.offset != 0 && start.offset != incoming.resume_offset) out_of_order();
+    current_ = start.index;
+    guarded(incoming.offer, [&] {
+      if (!incoming.partial) open_partial(incoming);
+      if (start.offset == 0 && incoming.partial->length() != 0) incoming.partial->restart();
+      transfer_->bytes_done += start.offset;
+    });
+  }
+
+  void on_data(const Data& data) {
+    if (discarding_) return;
+    if (!current_) out_of_order();
+    Incoming& incoming = incoming_.at(*current_);
+    if (data.bytes.size() > incoming.offer.size - incoming.partial->length()) {
+      throw Error(ErrorKind::protocol, "the peer sent more data than it announced");
+    }
+    guarded(incoming.offer, [&] {
+      incoming.partial->append(data.bytes);
+      transfer_->bytes_done += data.bytes.size();
+      transfer_->bytes_transferred += data.bytes.size();
+    });
+  }
+
+  void on_end(const End& end) {
+    if (std::exchange(discarding_, false)) return;
+    if (!current_) out_of_order();
+    Incoming& incoming = incoming_.at(*current_);
+    if (incoming.partial->length() != incoming.offer.size) {
+      throw Error(ErrorKind::protocol, "the peer ended a file early");
+    }
+    guarded(incoming.offer, [&] {
+      if (incoming.partial->digest() != end.digest) {
+        incoming.partial->discard();
+        throw Error(ErrorKind::io, "the received data does not match the source");
+      }
+      incoming.partial->seal(incoming.offer.mode);
+      const auto refusal = publish(incoming);
+      const Offer offer = incoming.offer;
+      current_.reset();
+      incoming_.erase(offer.index);
+      finish_file(offer, refusal ? FileStatus::conflict : FileStatus::received,
+                  refusal.value_or(""));
+    });
+    discarding_ = false;
+  }
+
+  // Gives the finished file its final name. Returns the reason if something is in the way; that can
+  // have appeared since the offer, for example from another sender.
+  std::optional<std::string> publish(Incoming& incoming) {
+    const std::lock_guard lock(receiver_.publish_mutex_);
+    const auto location = receiver_.destination_.locate(incoming.offer.path);
+    const auto existing = receiver_.destination_.inspect(location);
+    auto refusal = conflict(existing);
+    if (!refusal) {
+      const bool replace = existing.found == Destination::Found::file;
+      const int error =
+          receiver_.destination_.publish(incoming.partial->data_name(), location, replace);
+      if (error == 0) {
+        incoming.partial->mark_published();
+        return {};
+      }
+      if (error == EXDEV) {
+        throw Error(ErrorKind::io, "the target directory is on another file system");
+      }
+      if (error != EEXIST) throw_errno(ErrorKind::io, "cannot move the file into place", error);
+      refusal = "a different file already exists";
+    }
+    incoming.partial->discard();
+    return refusal;
+  }
+
+  // The sender gave up on the current file, usually because the source changed under it.
+  void on_abort() {
+    if (std::exchange(discarding_, false)) return;
+    if (!current_) out_of_order();
+    incoming_.at(*current_).partial->discard();
+    incoming_.erase(*current_);
+    current_.reset();
+  }
+
+  void on_finish() {
+    if (!channel_.received_last() || current_ || !incoming_.empty()) out_of_order();
+    if (begin_.primary) {
+      receiver_.destination_.flush();
+      receiver_.finish_transfer(peer_key_, begin_.transfer);
+    }
+    send_last_message(channel_, Finished{});
+    finished_ = true;
+  }
+
+  Receiver& receiver_;
+  SecureChannel& channel_;
+  const DeviceKey peer_key_;
+  const std::string peer_name_;
+  Heartbeat heartbeat_;
+  Begin begin_{};
+  std::shared_ptr<IncomingTransfer> transfer_;
+  std::map<std::uint64_t, Incoming> incoming_;
+  std::optional<std::uint64_t> current_;  // the file whose data is arriving
+  bool discarding_ = false;  // the current file failed; its remaining data is ignored
+  bool finished_ = false;
+};
+
+struct Receiver::Connection {
+  std::thread thread;
+  std::atomic<bool> done = false;
+};
+
+Receiver::Receiver(ReceiveOptions options, const Identity& identity, PeerStore& peers,
+                   Approver& approver, ReceiveEvents& events, const Cancel& cancel)
+    : options_(std::move(options)),
+      identity_(identity),
+      peers_(peers),
+      approver_(approver),
+      events_(events),
+      cancel_(cancel),
+      destination_(options_.directory),
+      listener_(options_.bind_address, options_.port) {}
+
+Receiver::~Receiver() {
+  stop_.request();
+  reap_connections(true);
+}
+
+bool Receiver::run() {
+  events_.listening(listener_.port(), sweep_partial_files(destination_));
+  while (!cancel_.requested() && !once_done_) {
+    auto socket = listener_.accept(std::chrono::milliseconds(250), stop_);
+    reap_connections(false);
+    if (socket && connections_.size() < kMaxConnections && unauthorised_ < kMaxUnauthorised) {
+      Connection& connection = connections_.emplace_back();
+      ++unauthorised_;
+      connection.thread = std::thread([this, &connection, s = std::move(*socket)]() mutable {
+        serve(std::move(s));
+        connection.done = true;
+      });
+    }
+    std::vector<std::shared_ptr<const IncomingTransfer>> active;
+    {
+      const std::lock_guard lock(transfers_mutex_);
+      for (const auto& [key, transfer] : transfers_) {
+        if (transfer->connections > 0) active.push_back(transfer);
+      }
+    }
+    events_.progress(active);
+  }
+  if (cancel_.requested()) stop_.request();
+  reap_connections(true);
+  return once_done_ ? once_ok_.load() : true;
+}
+
+void Receiver::reap_connections(bool wait) {
+  for (auto it = connections_.begin(); it != connections_.end();) {
+    if (wait || it->done) {
+      it->thread.join();
+      it = connections_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void Receiver::serve(Socket socket) {
+  std::string peer = socket.peer_address();
+  bool authorised = false;
+  try {
+    Session session = server_handshake(std::move(socket), identity_);
+    peer = "'" + session.peer_name + "' (" + peer + ")";
+    Peer known;
+    {
+      // Trusted devices never wait behind an open question.
+      std::unique_lock lock(approval_mutex_, std::defer_lock);
+      if (!peers_.find(session.peer_key) && !lock.try_lock()) {
+        throw Error(ErrorKind::untrusted, "refused while another device awaits approval");
+      }
+      known = authorise(session, Role::server, identity_, peers_, approver_, "");
+    }
+    authorised = true;
+    --unauthorised_;
+    session.channel.socket().set_idle_timeout(options_.timeout);
+    IncomingSession(*this, session, known.name).run();
+  } catch (const Error& error) {
+    if (error.kind() != ErrorKind::cancelled) events_.connection_failed(peer, error.what());
+  } catch (const std::exception& error) {
+    events_.connection_failed(peer, error.what());
+  }
+  if (!authorised) --unauthorised_;
+}
+
+std::shared_ptr<IncomingTransfer> Receiver::join_transfer(const DeviceKey& peer,
+                                                          const std::string& name,
+                                                          const Begin& begin) {
+  const std::lock_guard lock(transfers_mutex_);
+  const TransferKey key{peer, begin.transfer};
+  // Only the primary connection opens a transfer. Another one can arrive late, when the transfer is
+  // over, or early, when this program was restarted; the sender then tries again if it needs to.
+  if (!begin.primary && !transfers_.contains(key)) return nullptr;
+  auto& transfer = transfers_[key];
+  if (!transfer) {
+    transfer = std::make_shared<IncomingTransfer>();
+    transfer->peer_name = name;
+    transfer->expected_files = begin.files;
+    transfer->expected_bytes = begin.bytes;
+    events_.transfer_started(*transfer);
+    if (transfers_.size() > kMaxRememberedTransfers) {
+      // Interrupted transfers that never came back.
+      const auto kept = transfer;
+      std::erase_if(transfers_, [](const auto& entry) { return entry.second.use_count() == 1; });
+      return kept;
+    }
+  }
+  return transfer;
+}
+
+void Receiver::finish_transfer(const DeviceKey& peer, const TransferId& id) {
+  std::shared_ptr<IncomingTransfer> transfer;
+  {
+    const std::lock_guard lock(transfers_mutex_);
+    auto node = transfers_.extract({peer, id});
+    if (node.empty()) throw Error(ErrorKind::protocol, "the peer finished a transfer twice");
+    transfer = std::move(node.mapped());
+  }
+  events_.transfer_finished(*transfer);
+  if (options_.once) {
+    once_ok_ = transfer->files_refused == 0;
+    once_done_ = true;
+  }
+}
+
+}  // namespace lft

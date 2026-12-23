@@ -1,0 +1,105 @@
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+
+#include "crypto/identity.h"
+#include "crypto/peers.h"
+#include "fs/destination.h"
+#include "fs/partial_file.h"
+#include "fs/path_rules.h"
+#include "net/socket.h"
+#include "proto/messages.h"
+#include "transfer/active_files.h"
+#include "transfer/authorise.h"
+
+namespace lft {
+
+struct ReceiveOptions {
+  std::filesystem::path directory = ".";
+  std::string bind_address;
+  std::uint16_t port = kDefaultPort;
+  bool replace_existing = false;
+  bool once = false;
+  PathRules path_rules;
+  std::chrono::seconds timeout{30};
+};
+
+// Counters of one transfer, shared by its connections.
+struct IncomingTransfer {
+  std::string peer_name;
+  std::uint64_t expected_files = 0;
+  std::uint64_t expected_bytes = 0;
+  std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+  std::atomic<std::uint64_t> files_received = 0;
+  std::atomic<std::uint64_t> files_unchanged = 0;
+  std::atomic<std::uint64_t> files_refused = 0;     // conflicts and failures
+  std::atomic<std::uint64_t> bytes_done = 0;        // includes data that did not need sending
+  std::atomic<std::uint64_t> bytes_transferred = 0;  // file contents that crossed the network
+  std::atomic<int> connections = 0;
+};
+
+// Called from several threads at once.
+class ReceiveEvents {
+ public:
+  virtual ~ReceiveEvents() = default;
+  virtual void listening(std::uint16_t port, const PartialSummary& resumable) = 0;
+  virtual void transfer_started(const IncomingTransfer& transfer) = 0;
+  virtual void transfer_finished(const IncomingTransfer& transfer) = 0;
+  virtual void file_finished(const Offer& offer, const Result& result) = 0;
+  virtual void connection_failed(const std::string& peer, const std::string& reason) = 0;
+  // Called about four times a second with every transfer that has an open connection.
+  virtual void progress(const std::vector<std::shared_ptr<const IncomingTransfer>>& active) = 0;
+};
+
+class Receiver {
+ public:
+  Receiver(ReceiveOptions options, const Identity& identity, PeerStore& peers, Approver& approver,
+           ReceiveEvents& events, const Cancel& cancel);
+  ~Receiver();
+
+  // Serves until cancelled or, with `once`, until one transfer has finished. Returns false when
+  // that transfer had files that were not received.
+  bool run();
+
+ private:
+  friend class IncomingSession;
+  struct Connection;
+  using TransferKey = std::pair<DeviceKey, TransferId>;
+
+  void serve(Socket socket);
+  void reap_connections(bool wait);
+  // Returns nothing when the connection belongs to no open transfer.
+  std::shared_ptr<IncomingTransfer> join_transfer(const DeviceKey& peer, const std::string& name,
+                                                  const Begin& begin);
+  void finish_transfer(const DeviceKey& peer, const TransferId& id);
+
+  const ReceiveOptions options_;
+  const Identity& identity_;
+  PeerStore& peers_;
+  Approver& approver_;
+  ReceiveEvents& events_;
+  const Cancel& cancel_;
+
+  Destination destination_;
+  Listener listener_;
+  Cancel stop_;  // ends every connection, on cancellation or after the last transfer
+  ActiveFiles active_files_;
+  std::mutex publish_mutex_;    // makes "check what exists, then rename" one step
+  std::mutex approval_mutex_;   // one question at a time
+  std::mutex transfers_mutex_;  // guards transfers_
+  std::map<TransferKey, std::shared_ptr<IncomingTransfer>> transfers_;
+  std::atomic<int> unauthorised_ = 0;
+  std::atomic<bool> once_done_ = false;
+  std::atomic<bool> once_ok_ = false;
+  std::list<Connection> connections_;
+};
+
+}  // namespace lft

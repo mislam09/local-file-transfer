@@ -45,7 +45,12 @@ add_library(lft_core STATIC
   src/fs/path_rules.cpp
   src/fs/source.cpp
   src/net/socket.cpp
-  src/proto/messages.cpp)
+  src/proto/messages.cpp
+  src/transfer/active_files.cpp
+  src/transfer/authorise.cpp
+  src/transfer/rate_limiter.cpp
+  src/transfer/receiver.cpp
+  src/transfer/sender.cpp)
 target_include_directories(lft_core PUBLIC src)
 target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
 target_compile_definitions(lft_core PRIVATE LFT_VERSION="${PROJECT_VERSION}")
