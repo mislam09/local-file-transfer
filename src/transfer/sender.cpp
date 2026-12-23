@@ -459,6 +459,7 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
   std::mutex mutex;
   std::condition_variable primary_ended;
   bool primary_done = false;
+  std::atomic<bool> connected = false;
   std::exception_ptr failure;
 
   auto run_primary = [&] {
@@ -470,6 +471,7 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
       job.expected_peer = primary.peer().key;
       peers.set_address(primary.peer().key, options.target.to_string());
       events.connected(primary.peer(), primary.address());
+      connected = true;
       const std::size_t count =
           std::min<std::size_t>(options.streams, std::max<std::size_t>(tree.files.size(), 1));
       std::deque<Stream> streams;
@@ -506,8 +508,10 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
     while (!primary_ended.wait_for(lock, std::chrono::milliseconds(250),
                                    [&] { return primary_done; })) {
       if (cancel.requested()) job.stop.request();
-      events.progress({job.files_done, tree.files.size(), std::min(job.bytes_done.load(), job.bytes_total),
-                       job.bytes_total, job.bytes_transferred});
+      if (!connected) continue;
+      events.progress({job.files_done, tree.files.size(),
+                       std::min(job.bytes_done.load(), job.bytes_total), job.bytes_total,
+                       job.bytes_transferred});
     }
   }
   primary_thread.join();

@@ -303,6 +303,7 @@ void ReceiveReporter::transfer_started(const IncomingTransfer& transfer) {
 }
 
 void ReceiveReporter::transfer_finished(const IncomingTransfer& transfer) {
+  console_.status("");  // drawn again soon if other transfers are still running
   const double seconds = seconds_since(transfer.started);
   std::string line = "Received " + count_of(transfer.files_received, "file") + " from '" +
                      transfer.peer_name + "'";

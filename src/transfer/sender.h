@@ -55,7 +55,7 @@ class SendEvents {
   virtual void connected(const Peer& peer, const std::string& address) = 0;
   virtual void reconnecting(const std::string& reason) = 0;
   virtual void file_finished(const FileOutcome& outcome, std::uint64_t size) = 0;
-  // Called about four times a second.
+  // Called about four times a second once connected.
   virtual void progress(const SendProgress& progress) = 0;
 };
 
