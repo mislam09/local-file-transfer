@@ -102,8 +102,7 @@ Destination::~Destination() {
   ::unlinkat(root_.get(), std::string(kStateDirectory).c_str(), AT_REMOVEDIR);
 }
 
-// The name under which an entry is really stored. It differs from the requested name when the file
-// system treats the two as equal, by letter case or by Unicode normalisation.
+// The name under which an entry is really stored.
 std::string Destination::stored_name(int parent, const std::string& name) const {
 #ifdef __APPLE__
   attrlist request{};
@@ -134,17 +133,39 @@ std::string Destination::stored_name(int parent, const std::string& name) const 
 #endif
 }
 
+// The spelling that this file system gives to a new entry with this name. HFS+ decomposes accented
+// letters; the others keep what they get.
+std::string Destination::spelling_of(const std::string& name) const {
+  const std::string probe = name + std::string(kProbeSuffix);
+  const std::lock_guard lock(probe_mutex_);
+  ::unlinkat(state_.get(), probe.c_str(), 0);  // left by a crash, perhaps in other letter case
+  const UniqueFd fd(::openat(state_.get(), probe.c_str(),
+                             O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
+  if (!fd) return name;
+  std::string spelling = stored_name(state_.get(), probe);
+  ::unlinkat(state_.get(), probe.c_str(), 0);
+  if (!spelling.ends_with(kProbeSuffix)) return name;  // could not be determined
+  spelling.resize(spelling.size() - kProbeSuffix.size());
+  return spelling;
+}
+
+// The caller knows that the file system finds an entry under this name. Returns the entry's real
+// name if it was created under another one that the file system treats as equal.
+std::optional<std::string> Destination::alias_of(int parent, const std::string& name) const {
+  if (!ignores_case_) return {};
+  std::string stored = stored_name(parent, name);
+  if (stored == name || stored == spelling_of(name)) return {};
+  return stored;
+}
+
 UniqueFd Destination::step_into(int parent, const std::string& name, mode_t mode) const {
   if (::mkdirat(parent, name.c_str(), mode) != 0) {
     if (errno != EEXIST) {
       throw_errno(ErrorKind::io, "cannot create the directory '" + printable(name) + "'");
     }
-    if (ignores_case_) {
-      const std::string stored = stored_name(parent, name);
-      if (stored != name) {
-        throw Error(ErrorKind::io, "'" + printable(name) + "' collides with the existing '" +
-                                       printable(stored) + "'");
-      }
+    if (const auto alias = alias_of(parent, name)) {
+      throw Error(ErrorKind::io, "'" + printable(name) + "' collides with the existing '" +
+                                     printable(*alias) + "'");
     }
   }
   UniqueFd fd(::openat(parent, name.c_str(), kOpenDirectory));
@@ -182,12 +203,10 @@ Destination::Existing Destination::inspect(const Location& location) const {
     if (errno == ENOENT) return existing;
     throw_errno(ErrorKind::io, "cannot inspect '" + printable(location.name) + "'");
   }
-  if (ignores_case_) {
-    existing.stored_name = stored_name(location.parent.get(), location.name);
-    if (existing.stored_name != location.name) {
-      existing.found = Found::alias;
-      return existing;
-    }
+  if (const auto alias = alias_of(location.parent.get(), location.name)) {
+    existing.found = Found::alias;
+    existing.stored_name = *alias;
+    return existing;
   }
   existing.found = S_ISREG(info.st_mode) ? Found::file : Found::other;
   existing.size = static_cast<std::uint64_t>(info.st_size);

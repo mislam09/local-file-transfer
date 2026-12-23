@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,9 @@
 namespace lft {
 
 std::int64_t modified_ns(const struct stat& info);
+
+// Marks short-lived empty files in the state directory that show how the file system spells a name.
+inline constexpr std::string_view kProbeSuffix = ".probe";
 
 // The directory that receives files. All access goes through descriptors opened one path component
 // at a time without following symbolic links, so nothing a peer sends can reach outside it, even if
@@ -67,12 +71,15 @@ class Destination {
  private:
   UniqueFd step_into(int parent, const std::string& name, mode_t mode) const;
   std::string stored_name(int parent, const std::string& name) const;
+  std::string spelling_of(const std::string& name) const;
+  std::optional<std::string> alias_of(int parent, const std::string& name) const;
 
   UniqueFd root_;
   UniqueFd state_;
   std::optional<FileLock> lock_;
   mode_t umask_ = 022;
   bool ignores_case_ = false;
+  mutable std::mutex probe_mutex_;
 };
 
 }  // namespace lft

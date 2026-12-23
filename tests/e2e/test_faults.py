@@ -329,6 +329,31 @@ class Disk(TransferTest):
         self.assertIn("cannot tell this name apart from the existing 'Readme'", result.stderr)
         receiver.stop()
 
+    def test_disk_that_decomposes_accented_names(self):
+        """HFS+ stores "é" as "e" and an accent, so names come back different from those sent."""
+        self.destination = self.disk("LFT_HFS_DISK", "HFS+J") / "in"
+        folder = self.source / "caf\u00e9"
+        write_random(folder / "large", 6_000_000)
+        (folder / "\u00fcber.txt").write_text("mine")
+        (folder / "empty \u00e0").mkdir()
+        receiver = self.receive("--replace")
+        self.send(receiver)
+        summary = json.loads(self.send(receiver, "--json").stdout.splitlines()[-1])
+        self.assertEqual((summary["files_unchanged"], summary["bytes_transferred"]), (2, 0))
+        copy = self.destination / "source/caf\u00e9"
+        self.assertEqual((copy / "large").read_bytes(), (folder / "large").read_bytes())
+        self.assertEqual((copy / "\u00fcber.txt").read_text(), "mine")
+        self.assertTrue((copy / "empty \u00e0").is_dir())
+
+        # Another letter case is still another name.
+        (folder / "\u00fcber.txt").rename(self.source / "aside")
+        (self.source / "aside").rename(folder / "\u00dcBER.TXT")
+        result = self.send(receiver, expect=1)
+        self.assertIn("cannot tell this name apart from the existing", result.stderr)
+        self.assertEqual((copy / "\u00fcber.txt").read_text(), "mine")
+        receiver.stop()
+        self.assertFalse((self.destination / ".lft-partial").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

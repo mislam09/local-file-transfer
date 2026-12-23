@@ -89,7 +89,9 @@ void for_each_state_file(const Destination& destination, Visitor&& visit) {
   fd.release();
   while (const dirent* entry = ::readdir(directory.get())) {
     const std::string_view name = entry->d_name;
-    if (name.ends_with(".part") || name.ends_with(".journal")) visit(std::string(name));
+    if (name.ends_with(".part") || name.ends_with(".journal") || name.ends_with(kProbeSuffix)) {
+      visit(std::string(name));
+    }
   }
 }
 
@@ -238,6 +240,10 @@ PartialSummary sweep_partial_files(const Destination& destination) {
   std::set<std::string> data;
   std::set<std::string> journals;
   for_each_state_file(destination, [&](const std::string& name) {
+    if (name.ends_with(kProbeSuffix)) {
+      ::unlinkat(destination.state_fd(), name.c_str(), 0);
+      return;
+    }
     const auto dot = name.rfind('.');
     (name.ends_with(".part") ? data : journals).insert(name.substr(0, dot));
   });
