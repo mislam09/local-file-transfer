@@ -99,6 +99,18 @@ TEST_CASE("answers that make no sense end the transfer") {
         ErrorKind::protocol);
 }
 
+TEST_CASE("a receiver cannot keep the sender busy by asking again and again") {
+  const auto ask_twice = [](Action first, Action second) {
+    return failure_of([=](SecureChannel& c) {
+      send_message(c, Decision{0, first, 0, Digest{}});
+      send_message(c, Decision{0, second, 0, Digest{}});
+    });
+  };
+  CHECK(ask_twice(Action::compare, Action::compare) == ErrorKind::protocol);
+  CHECK(ask_twice(Action::send, Action::compare) == ErrorKind::protocol);
+  CHECK(ask_twice(Action::send, Action::send) == ErrorKind::protocol);
+}
+
 TEST_CASE("a false claim about existing data does not shorten the file") {
   std::string received;
   std::uint64_t start = 99;

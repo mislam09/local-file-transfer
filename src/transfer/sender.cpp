@@ -11,6 +11,7 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "base/error.h"
 #include "base/text.h"
@@ -191,6 +192,9 @@ class Stream {
     UniqueFd fd;
     SourceStamp stamp;
     std::uint64_t counted = 0;  // this file's share of Job::bytes_done
+    // What the receiver asked for. Each at most once, or it could keep this side busy for ever.
+    bool compared = false;
+    bool requested = false;
   };
 
   SecureChannel& channel() { return session_->channel; }
@@ -294,13 +298,17 @@ class Stream {
     if (found == in_flight_.end() || decision.offset > found->second.stamp.size) {
       throw Error(ErrorKind::protocol, "the peer sent an invalid decision");
     }
+    InFlight& file = found->second;
+    bool& already = decision.action == Action::send ? file.requested : file.compared;
+    if (file.requested || std::exchange(already, true)) {
+      throw Error(ErrorKind::protocol, "the peer decided twice about one file");
+    }
     if (decision.action == Action::send) {
       ready_.push_back(decision);
       return;
     }
     Hasher hasher;
-    const bool complete =
-        hash_file(found->second.fd.get(), 0, found->second.stamp.size, hasher, tick());
+    const bool complete = hash_file(file.fd.get(), 0, file.stamp.size, hasher, tick());
     send_message(channel(),
                  Compared{decision.index, complete && hasher.digest() == decision.digest});
   }
@@ -315,7 +323,7 @@ class Stream {
   void send_file(const Decision& decision) {
     const auto found = in_flight_.find(decision.index);
     if (found == in_flight_.end()) {
-      throw Error(ErrorKind::protocol, "the peer sent two decisions for one file");
+      throw Error(ErrorKind::protocol, "the peer reported on a file before it was sent");
     }
     InFlight& file = found->second;
     std::uint64_t position = decision.offset;
