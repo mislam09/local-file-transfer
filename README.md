@@ -118,7 +118,7 @@ recovery, and what happens with existing files, unusual names, permissions and l
 
 ## Limits
 
-- One file uses one connection. Several connections (`--streams`) only speed up several files.
+- One file uses one connection. `--streams` only speeds up several files.
 - File contents, permission bits and modification times are kept. Symbolic links inside directories,
   special files, extended attributes, ACLs, hard links and holes in sparse files are not.
 - Resuming reads the existing part again on both sides to check it. This is usually much faster than
@@ -127,6 +127,32 @@ recovery, and what happens with existing files, unusual names, permissions and l
   is given.
 - The list of files is held in memory, so a tree with millions of files needs memory on the sender.
 - There is no device discovery. You need the address once.
+
+## Performance
+
+Measured over loopback on an Apple M6 (12 cores, macOS 27.2) on 2026-12-23 with a release build and
+`python3 bench/bench.py build/lft`. Each figure is the median of three runs. The
+machine was busy with other work (load average about 12), so an idle one should do better.
+
+| Data | Method | MB/s | Files/s | Peak memory, sender / receiver |
+| --- | --- | ---: | ---: | ---: |
+| One 4 GB file | lft | 538 | | 4.5 MB / 4.3 MB |
+| | read, write and flush on the same disk | 2386 | | |
+| | plain TCP from memory cache, not stored | 8796 | | |
+| Eight 250 MB files | lft, 1 stream | 481 | | 4.5 MB / 4.3 MB |
+| | lft, 2 streams | 637 | | 7.1 MB / 6.1 MB |
+| | lft, 4 streams (default) | 1016 | | 9.9 MB / 8.3 MB |
+| | lft, 8 streams | 895 | | 18.8 MB / 15.2 MB |
+| 5000 files of 4 kB | lft, 1 stream | 5 | 1295 | 5.5 MB / 4.5 MB |
+| | lft, 2 streams | 7 | 1734 | 7.1 MB / 5.4 MB |
+| | lft, 4 streams (default) | 18 | 4350 | 10.2 MB / 9.0 MB |
+| | lft, 8 streams | 19 | 4521 | 16.2 MB / 13.5 MB |
+| | read, write and flush on the same disk | 39 | 9596 | |
+
+**These are not network results.** Loopback has no real link, and both ends share one processor. The
+figures show the cost of encryption, hashing and storage: this machine can fill a 2.5 Gbit/s link
+(about 300 MB/s) with one file, and would not fill a 10 Gbit/s link with one. On gigabit Ethernet or
+Wi-Fi the link is the limit. No measurements between two physical computers have been made yet.
 
 ## Tests
 
@@ -138,8 +164,8 @@ ctest --test-dir build --output-on-failure -j 4
 
 This takes about a minute and needs Python 3.9 or later. The end-to-end tests run real processes:
 they kill the sender and the receiver with `SIGKILL` at random moments and check every published
-file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, and fill
-up a small disk. CI also runs everything under AddressSanitizer, UndefinedBehaviorSanitizer and
+file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, fill up
+a small disk and write to a FAT drive. CI also runs everything under AddressSanitizer, UndefinedBehaviorSanitizer and
 ThreadSanitizer, and fuzzes the message decoder and the path rules.
 
 ## Licence

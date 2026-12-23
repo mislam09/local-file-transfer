@@ -139,7 +139,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("binary", type=Path)
     parser.add_argument("--large-gb", type=float, default=4, help="size of the single large file")
-    parser.add_argument("--files", type=int, default=10_000, help="number of 4 kB files")
+    parser.add_argument("--files", type=int, default=5000, help="number of 4 kB files")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--port", type=int, default=18330)
     parser.add_argument("--directory", help="where to put the test data (default: temporary)")
