@@ -110,6 +110,7 @@ be a link, since the user chose it.
 | --- | --- |
 | File exists with the same size and time | Skipped as unchanged; `--checksum` compares contents instead |
 | File exists with the same size, other time | Compared by content; skipped if equal |
+| Equal file exists with other permissions or another time | Left as it is; takes over both with `--replace` |
 | Different file exists | Kept and reported; replaced with `--replace` |
 | Directory, link or special file has the name | Kept and reported, also with `--replace` |
 | Name differs from an existing one only by case or Unicode form, and the file system treats them as equal | Kept and reported, also with `--replace` |

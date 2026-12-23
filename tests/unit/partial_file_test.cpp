@@ -182,7 +182,9 @@ TEST_CASE("publishing applies the metadata") {
   file.mark_published();
   struct stat info {};
   REQUIRE(::stat((directory / "hello.sh").c_str(), &info) == 0);
-  CHECK((info.st_mode & 07777) == (0751 & ~destination.umask_bits()));
+  const mode_t mask = ::umask(0);
+  ::umask(mask);
+  CHECK((info.st_mode & 07777) == (0751 & ~mask));
   CHECK(modified_ns(info) == before_1970);
   CHECK(test::read_file(directory / "hello.sh") == "hello");
 }

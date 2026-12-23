@@ -82,12 +82,16 @@ class IncomingSession {
 
   // A file that was offered and has no result yet. The claim outlives the partial file.
   struct Incoming {
+    Incoming(const Offer& file, std::optional<ActiveFiles::Claim> right_to_write)
+        : offer(file), claim(std::move(right_to_write)) {}
+
     Offer offer;
     std::optional<ActiveFiles::Claim> claim;
     std::unique_ptr<PartialFile> partial;
     std::uint64_t resume_offset = 0;
     bool awaiting_comparison = false;
-    std::optional<Digest> existing_digest;
+    Destination::Existing existing;         // what it is compared with
+    std::optional<Digest> existing_digest;  // of that file
     std::uint64_t counted = 0;  // this file's share of IncomingTransfer::bytes_done
   };
 
@@ -169,18 +173,17 @@ class IncomingSession {
   }
 
   void consider_file(const Offer& offer) {
-    const std::string key = partial_key(peer_key_, offer.path);
-    auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
+    auto claim = receiver_.active_files_.claim(partial_key(peer_key_, offer.path), begin_.transfer,
+                                               channel_.socket());
     if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
-    Incoming incoming{offer, std::move(claim), {}, 0, false, {}, 0};
+    Incoming incoming(offer, std::move(claim));
 
     // Look only while holding the claim: the previous holder may just have finished this file.
     const auto location = receiver_.destination_.locate(offer.path);
     const auto existing = receiver_.destination_.inspect(location);
     if (existing.found == Destination::Found::file && existing.size == offer.size) {
       if (existing.modified_ns == offer.modified_ns && !begin_.compare_contents) {
-        PartialFile::remove(receiver_.destination_, key);
-        finish_file(offer, FileStatus::unchanged);
+        finish_equal(offer, location, existing);
         return;
       }
       // Same size but another time: often the same file copied by other means. Both sides read their
@@ -188,6 +191,7 @@ class IncomingSession {
       const UniqueFd fd = receiver_.destination_.open_existing(location);
       send_message(channel_, Decision{offer.index, Action::compare, 0, {}});
       incoming.awaiting_comparison = true;
+      incoming.existing = existing;
       incoming.existing_digest = digest_of(fd.get(), offer.size);
       incoming_.emplace(offer.index, std::move(incoming));
       return;
@@ -197,6 +201,17 @@ class IncomingSession {
       return;
     }
     accept_file(std::move(incoming));
+  }
+
+  // The destination already has these contents. With --replace the file also takes over the
+  // permissions and the time; without it, existing files are never touched.
+  void finish_equal(const Offer& offer, const Destination::Location& location,
+                    const Destination::Existing& existing) {
+    if (receiver_.options_.replace_existing) {
+      receiver_.destination_.update_metadata(location, existing, offer.mode, offer.modified_ns);
+    }
+    PartialFile::remove(receiver_.destination_, partial_key(peer_key_, offer.path));
+    finish_file(offer, FileStatus::unchanged);
   }
 
   // Returns nothing when the file got shorter or cannot be read to the end.
@@ -261,8 +276,7 @@ class IncomingSession {
     const Offer offer = incoming.offer;
     guarded(offer, [&] {
       if (incoming.existing_digest == compared.digest) {
-        PartialFile::remove(receiver_.destination_, partial_key(peer_key_, offer.path));
-        finish_file(offer, FileStatus::unchanged);
+        finish_equal(offer, receiver_.destination_.locate(offer.path), incoming.existing);
       } else if (!receiver_.options_.replace_existing) {
         finish_file(offer, FileStatus::conflict, "a different file already exists");
       } else {

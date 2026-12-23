@@ -55,8 +55,9 @@ again.
 
   --port PORT             port to listen on (default 18300)
   --bind ADDRESS          listen on one local address instead of all
-  --replace               replace existing files that differ; without it they are
-                          kept and reported as conflicts
+  --replace               replace existing files that differ, and give equal ones the
+                          permissions and time of the source; without it existing
+                          files are never changed, and differences are reported
   --once                  stop after one transfer
   --known-only            refuse unknown devices without asking
   --allow-reserved-names  accept names that Windows reserves, such as aux.c

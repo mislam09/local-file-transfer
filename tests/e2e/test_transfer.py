@@ -92,6 +92,28 @@ class Transfer(TransferTest):
         self.assertEqual((target / "other-size").read_text(), "new content")
         self.assertTrue((target / "blocked").is_dir())
 
+    def test_metadata_of_equal_files_follows_the_source_only_with_replace(self):
+        for name in ("script", "touched"):
+            write_dated(self.source / name, "same", 1000)
+            (self.source / name).chmod(0o644)
+        receiver = self.receive()
+        self.send(receiver)
+        (self.source / "script").chmod(0o755)
+        write_dated(self.source / "touched", "same", 2000)
+        (self.source / "touched").chmod(0o600)
+
+        def metadata():
+            stats = [(self.destination / "source" / name).stat() for name in ("script", "touched")]
+            return [(oct(s.st_mode & 0o777), s.st_mtime) for s in stats]
+
+        self.send(receiver)
+        self.assertEqual(metadata(), [("0o644", 1000), ("0o644", 1000)])
+        receiver.stop()
+        receiver = self.receive("--replace")
+        result = self.send(receiver)
+        self.assertIn("2 already there", result.stdout)
+        self.assertEqual(metadata(), [("0o755", 1000), ("0o600", 2000)])
+
     def test_checksum_finds_silent_differences(self):
         (self.source / "f").write_text("good")
         receiver = self.receive("--replace")

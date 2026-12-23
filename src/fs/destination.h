@@ -36,6 +36,7 @@ class Destination {
     Found found = Found::nothing;
     std::uint64_t size = 0;
     std::int64_t modified_ns = 0;
+    mode_t mode = 0;          // permission bits only
     std::string stored_name;  // for alias: the existing name that this file system treats as equal
   };
 
@@ -57,13 +58,18 @@ class Destination {
   // Opens an existing regular file for reading.
   UniqueFd open_existing(const Location& location) const;
 
+  // Sets the permissions, reduced by the umask, and the modification time of an open file.
+  void set_metadata(int fd, mode_t mode, std::int64_t modified_ns) const;
+  // Does the same for an existing file, unless that has changed since it was inspected.
+  void update_metadata(const Location& location, const Existing& inspected, mode_t mode,
+                       std::int64_t modified_ns) const;
+
   // Moves a finished file from the state directory to its final name. With `replace` unset it fails
   // with EEXIST instead of overwriting. Returns 0 or an errno value.
   int publish(const std::string& state_name, const Location& location, bool replace) const;
 
   std::uint64_t free_space() const;
   int state_fd() const { return state_.get(); }
-  mode_t umask_bits() const { return umask_; }
 
   // Makes completed renames durable.
   void flush() const;

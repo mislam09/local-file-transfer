@@ -75,7 +75,8 @@ cannot connect in the first place fails at once.
 
 `lft COMMAND --help` lists the options. Some useful ones:
 
-- `receive --replace` replaces existing files that differ. By default they are kept and reported.
+- `receive --replace` replaces existing files that differ. By default they are kept and reported, and
+  equal files keep their own permissions and time.
 - `receive --once` stops after one transfer. `receive --known-only` never asks about new devices.
 - `send --limit 20M` caps the rate at 20 MB per second.
 - `send --checksum` compares contents even if size and time match.

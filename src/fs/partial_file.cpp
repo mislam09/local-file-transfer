@@ -207,27 +207,7 @@ void PartialFile::discard() noexcept {
 }
 
 void PartialFile::seal(mode_t mode) {
-  // Floor division, so that times before 1970 keep a non-negative nanosecond part.
-  constexpr std::int64_t kSecond = 1'000'000'000;
-  std::int64_t seconds = stamp_.modified_ns / kSecond;
-  std::int64_t nanoseconds = stamp_.modified_ns % kSecond;
-  if (nanoseconds < 0) {
-    nanoseconds += kSecond;
-    --seconds;
-  }
-  std::array<timespec, 2> times{};
-  times[0].tv_nsec = UTIME_OMIT;
-  times[1].tv_sec = static_cast<time_t>(seconds);
-  times[1].tv_nsec = static_cast<long>(nanoseconds);
-  // The file belongs to this process, so a refusal means that the file system (FAT, for example)
-  // cannot store the value. The contents matter more.
-  auto applied = [](int status) { return status == 0 || errno == EPERM || errno == ENOTSUP; };
-  if (!applied(::fchmod(data_.get(), (mode & 0777) & ~destination_.umask_bits()))) {
-    throw_errno(ErrorKind::io, "cannot set permissions");
-  }
-  if (!applied(::futimens(data_.get(), times.data()))) {
-    throw_errno(ErrorKind::io, "cannot set the modification time");
-  }
+  destination_.set_metadata(data_.get(), mode, stamp_.modified_ns);
   if (!flush_file(data_.get())) throw_errno(ErrorKind::io, "write failed");
 }
 

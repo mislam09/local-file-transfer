@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <sys/statvfs.h>
 
+#include <array>
 #include <cstring>
 #include <memory>
 
@@ -211,6 +212,7 @@ Destination::Existing Destination::inspect(const Location& location) const {
   existing.found = S_ISREG(info.st_mode) ? Found::file : Found::other;
   existing.size = static_cast<std::uint64_t>(info.st_size);
   existing.modified_ns = modified_ns(info);
+  existing.mode = info.st_mode & 0777;
   return existing;
 }
 
@@ -219,6 +221,44 @@ UniqueFd Destination::open_existing(const Location& location) const {
                        O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
   if (!fd) throw_errno(ErrorKind::io, "cannot open '" + printable(location.name) + "'");
   return fd;
+}
+
+void Destination::set_metadata(int fd, mode_t mode, std::int64_t modified_ns) const {
+  // Floor division, so that times before 1970 keep a non-negative nanosecond part.
+  constexpr std::int64_t kSecond = 1'000'000'000;
+  std::int64_t seconds = modified_ns / kSecond;
+  std::int64_t nanoseconds = modified_ns % kSecond;
+  if (nanoseconds < 0) {
+    nanoseconds += kSecond;
+    --seconds;
+  }
+  std::array<timespec, 2> times{};
+  times[0].tv_nsec = UTIME_OMIT;
+  times[1].tv_sec = static_cast<time_t>(seconds);
+  times[1].tv_nsec = static_cast<long>(nanoseconds);
+  // A refusal means that the file system (FAT, for example) cannot store the value, or that an
+  // existing file belongs to another user. The contents matter more.
+  auto applied = [](int status) { return status == 0 || errno == EPERM || errno == ENOTSUP; };
+  if (!applied(::fchmod(fd, (mode & 0777) & ~umask_))) {
+    throw_errno(ErrorKind::io, "cannot set permissions");
+  }
+  if (!applied(::futimens(fd, times.data()))) {
+    throw_errno(ErrorKind::io, "cannot set the modification time");
+  }
+}
+
+void Destination::update_metadata(const Location& location, const Existing& inspected, mode_t mode,
+                                  std::int64_t modified_ns) const {
+  if (inspected.mode == (mode & ~umask_) && inspected.modified_ns == modified_ns) return;
+  const UniqueFd fd = open_existing(location);
+  struct stat info {};
+  // Giving the source's time to other contents would hide the difference from every later transfer.
+  if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
+      static_cast<std::uint64_t>(info.st_size) != inspected.size ||
+      lft::modified_ns(info) != inspected.modified_ns) {
+    return;
+  }
+  set_metadata(fd.get(), mode, modified_ns);
 }
 
 int Destination::publish(const std::string& state_name, const Location& location,

@@ -95,3 +95,19 @@ TEST_CASE("one directory has one receiver, and an unused one stays clean") {
   CHECK(stdfs::is_empty(directory.path()));
   CHECK_NOTHROW(Destination(directory.path()));
 }
+
+TEST_CASE("a file that changed after it was compared keeps its own time") {
+  const test::TempDir directory;
+  const Destination destination(directory.path());
+  const auto path = directory / "f";
+  test::write_file(path, "equal");
+  const auto location = destination.locate("f");
+  const auto compared = destination.inspect(location);
+  test::write_file(path, "changed");
+  destination.update_metadata(location, compared, 0600, 1'000'000'000);
+  CHECK(destination.inspect(location).modified_ns != 1'000'000'000);
+
+  destination.update_metadata(location, destination.inspect(location), 0600, 1'000'000'000);
+  CHECK(destination.inspect(location).modified_ns == 1'000'000'000);
+  CHECK(destination.inspect(location).mode == 0600);
+}
