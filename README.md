@@ -138,24 +138,24 @@ recovery, and what happens with existing files, unusual names, permissions and l
 
 Measured over loopback on an Apple M6 (12 cores, macOS 27.2) on 2026-12-23 with a release build and
 `python3 bench/bench.py build/lft`. Each figure is the median of three runs. The machine was also
-doing other work (load average 12 to 17), which moves the figures: an earlier run in the same hour
-gave 538 MB/s instead of 358 MB/s for the 4 GB file.
+doing other work (load average 9 to 13), which moves the figures: in four runs of the script on that
+day the 4 GB file gave between 295 and 538 MB/s.
 
 | Data | Method | MB/s | Files/s | Peak memory, sender / receiver |
 | --- | --- | ---: | ---: | ---: |
-| One 4 GB file | lft | 358 | | 4.7 MB / 4.5 MB |
-| | read, write and flush on the same disk | 1917 | | |
-| | plain TCP from memory cache, not stored | 4994 | | |
-| Eight 250 MB files | lft, 1 stream | 427 | | 4.8 MB / 4.6 MB |
-| | lft, 2 streams | 636 | | 6.6 MB / 5.6 MB |
-| | lft, 4 streams (default) | 1125 | | 10.3 MB / 9.8 MB |
-| | lft, 8 streams | 1109 | | 17.0 MB / 13.7 MB |
-| | read, write and flush on the same disk | 3344 | | |
-| 5000 files of 4 kB | lft, 1 stream | 7 | 1780 | 5.1 MB / 4.4 MB |
-| | lft, 2 streams | 11 | 2760 | 7.2 MB / 6.1 MB |
-| | lft, 4 streams (default) | 18 | 4478 | 9.7 MB / 7.8 MB |
-| | lft, 8 streams | 18 | 4277 | 16.2 MB / 13.3 MB |
-| | read, write and flush on the same disk | 39 | 9509 | |
+| One 4 GB file | lft | 335 | | 4.8 MB / 4.4 MB |
+| | read, write and flush on the same disk | 2284 | | |
+| | plain TCP from memory cache, not stored | 4873 | | |
+| Eight 250 MB files | lft, 1 stream | 322 | | 4.8 MB / 4.7 MB |
+| | lft, 2 streams | 570 | | 6.5 MB / 5.6 MB |
+| | lft, 4 streams (default) | 1287 | | 10.2 MB / 8.7 MB |
+| | lft, 8 streams | 1223 | | 14.8 MB / 14.3 MB |
+| | read, write and flush on the same disk | 5282 | | |
+| 5000 files of 4 kB | lft, 1 stream | 7 | 1695 | 5.1 MB / 4.5 MB |
+| | lft, 2 streams | 13 | 3154 | 6.6 MB / 5.6 MB |
+| | lft, 4 streams (default) | 15 | 3718 | 10.7 MB / 8.8 MB |
+| | lft, 8 streams | 15 | 3678 | 16.5 MB / 13.8 MB |
+| | read, write and flush on the same disk | 40 | 9723 | |
 
 **These are not network results.** Loopback has no real link, and both ends share one processor. The
 figures show the cost of encryption, hashing and storage. They suggest that this machine is fast
