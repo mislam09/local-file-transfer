@@ -162,10 +162,10 @@ bool ConsoleApprover::approve(const PairingRequest& request) {
   console_.message("  ID       " + format_device_id(request.peer_key) + "\n  Code     " +
                    request.code +
                    "\nTrust this device only if it shows the same code right now.");
+  // Keys pressed before the question is visible are not an answer to it.
+  ::tcflush(STDIN_FILENO, TCIFLUSH);
   std::fputs("Do the codes match? [y/N] ", stdout);
   std::fflush(stdout);
-  // Keys pressed before the question was visible are not an answer to it.
-  ::tcflush(STDIN_FILENO, TCIFLUSH);
 
   std::string answer;
   const auto deadline = std::chrono::steady_clock::now() + kApprovalTimeout;
