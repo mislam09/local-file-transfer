@@ -36,9 +36,11 @@ add_library(lft_core STATIC
   src/crypto/channel.cpp
   src/crypto/handshake.cpp
   src/crypto/identity.cpp
+  src/crypto/pairing.cpp
   src/crypto/peers.cpp
   src/crypto/primitives.cpp
-  src/net/socket.cpp)
+  src/net/socket.cpp
+  src/proto/messages.cpp)
 target_include_directories(lft_core PUBLIC src)
 target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
 target_compile_definitions(lft_core PRIVATE LFT_VERSION="${PROJECT_VERSION}")
