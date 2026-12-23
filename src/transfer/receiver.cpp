@@ -464,6 +464,7 @@ void Receiver::add_connection(Socket socket) {
 void Receiver::reap_connections(bool wait) {
   for (auto it = connections_.begin(); it != connections_.end();) {
     if (wait || it->done) {
+      it->evict();  // no reason to wait for a stranger
       it->thread.join();
       it = connections_.erase(it);
     } else {

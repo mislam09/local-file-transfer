@@ -184,6 +184,14 @@ class Network(TransferTest):
         self.send(receiver)
         self.assert_same_tree()
 
+    def test_a_silent_stranger_does_not_delay_the_end_of_a_single_transfer(self):
+        (self.source / "f").write_text("x")
+        receiver = self.receive("--once")
+        with socket.create_connection(("127.0.0.1", receiver.port)):
+            self.send(receiver)
+            receiver.wait(timeout=5)  # well below the handshake timeout
+        self.assertEqual(receiver.process.returncode, 0)
+
 
 class Disk(TransferTest):
     def test_write_errors_fail_the_file_and_not_the_transfer(self):
