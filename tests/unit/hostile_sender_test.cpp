@@ -1,8 +1,10 @@
-// A receiver facing a trusted peer that breaks the rules.
+// A receiver facing a peer that breaks the rules.
 
 #include <atomic>
+#include <mutex>
 #include <thread>
 
+#include "crypto/pairing.h"
 #include "support.h"
 #include "transfer/receiver.h"
 
@@ -15,6 +17,20 @@ namespace {
 struct NobodyToAsk : Approver {
   bool can_ask() const override { return false; }
   bool approve(const PairingRequest&) override { return false; }
+  void show_code(const PairingRequest&) override {}
+};
+
+// Confirms every code and remembers what was shown.
+struct TrustingPerson : Approver {
+  std::mutex mutex;
+  std::vector<std::string> codes;
+
+  bool can_ask() const override { return true; }
+  bool approve(const PairingRequest& request) override {
+    const std::lock_guard lock(mutex);
+    codes.push_back(request.code);
+    return true;
+  }
   void show_code(const PairingRequest&) override {}
 };
 
@@ -39,14 +55,15 @@ struct LiveReceiver {
   Identity own = Identity::generate("receiver");
   Identity attacker = Identity::generate("attacker");
   PeerStore peers{config.path()};
-  NobodyToAsk approver;
+  NobodyToAsk nobody;
   TotalsOnly events;
   Cancel cancel;
   std::uint16_t port = 0;
   std::unique_ptr<Receiver> receiver;
   std::thread thread;
 
-  LiveReceiver() {
+  explicit LiveReceiver(Approver* person = nullptr) {
+    Approver& approver = person == nullptr ? nobody : *person;
     peers.add(attacker.key(), "attacker", "");
     ReceiveOptions options;
     options.directory = directory / "in";
@@ -286,4 +303,70 @@ TEST_CASE("an unknown device gets no further than the trust exchange") {
     CHECK(error.kind() == ErrorKind::network);
   }
   CHECK(target.files_in(target.directory / "in") == 0);
+}
+
+namespace {
+
+// Meets a receiver that does not know this device, up to the point where the client has revealed
+// its nonce. The commitment is made for `committed`.
+struct FirstContact {
+  Cancel cancel;
+  Identity stranger = Identity::generate("stranger");
+  Session session;
+  PairingNonce server_nonce{};
+
+  FirstContact(LiveReceiver& target, const PairingNonce& committed, const PairingNonce& revealed)
+      : session(client_handshake(
+            Socket::connect({"127.0.0.1", target.port}, std::chrono::seconds(5), cancel),
+            stranger)) {
+    SecureChannel& channel = session.channel;
+    send_message(channel, Trust{TrustState::trusted});
+    CHECK(expect_message<Trust>(channel).state == TrustState::ask);
+    send_message(channel, PairCommit{commit_to_nonce(session.transcript, committed)});
+    server_nonce = expect_message<PairNonce>(channel).nonce;
+    send_message(channel, PairNonce{revealed});
+  }
+};
+
+}  // namespace
+
+TEST_CASE("a nonce that differs from the committed one ends the first contact without a question") {
+  TrustingPerson person;
+  {
+    LiveReceiver target(&person);
+    // A machine in the middle would search for this nonce after it has seen the receiver's.
+    FirstContact contact(target, make_pairing_nonce(), make_pairing_nonce());
+    send_message(contact.session.channel, PairAnswer{true});
+    CHECK(test::error_kind([&] { expect_message<PairAnswer>(contact.session.channel); }) ==
+          ErrorKind::network);
+    CHECK_FALSE(target.peers.find(contact.stranger.key()));
+  }
+  CHECK(person.codes.empty());
+}
+
+TEST_CASE("a device is trusted only after both sides have confirmed the same code") {
+  TrustingPerson person;
+  LiveReceiver target(&person);
+  const PairingNonce nonce = make_pairing_nonce();
+  {
+    FirstContact contact(target, nonce, nonce);
+    CHECK(expect_message<PairAnswer>(contact.session.channel).approved);
+    {
+      const std::lock_guard lock(person.mutex);
+      REQUIRE(person.codes.size() == 1);
+      CHECK(person.codes[0] ==
+            pairing_code(contact.session.transcript, nonce, contact.server_nonce));
+    }
+    CHECK_FALSE(target.peers.find(contact.stranger.key()));
+    send_message(contact.session.channel, PairAnswer{false});
+    CHECK(test::error_kind([&] { expect_message<Ready>(contact.session.channel); }) ==
+          ErrorKind::network);
+    CHECK_FALSE(target.peers.find(contact.stranger.key()));
+  }
+  FirstContact contact(target, nonce, nonce);
+  CHECK(expect_message<PairAnswer>(contact.session.channel).approved);
+  send_message(contact.session.channel, PairAnswer{true});
+  send_message(contact.session.channel, Begin{{1}, true, false, 0, 0});
+  expect_message<Ready>(contact.session.channel);
+  CHECK(target.peers.find(contact.stranger.key()));
 }
