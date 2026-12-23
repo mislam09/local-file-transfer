@@ -1,0 +1,148 @@
+# Local File Transfer
+
+`lft` is a command-line program that sends files and directories from one computer straight to
+another on the same network. It is for moving large files between your own machines without a cloud
+service, a shared drive or an SSH account on the other side.
+
+- Interrupted transfers resume, also after a crash or a pulled cable, and only the missing part is
+  sent.
+- A file gets its final name only when it is complete and its digest matches the source.
+- Connections are encrypted and authenticated. A new device needs your approval on both sides.
+- Memory use does not depend on the size of the files.
+
+It runs on macOS and Linux. Windows is not supported.
+
+## Quick start
+
+You need CMake 3.24 or later, a C++20 compiler and, preferably, libsodium. If libsodium is not
+installed, the build downloads and compiles a pinned release, which needs `make`.
+
+```
+# macOS:          brew install cmake ninja libsodium
+# Debian, Ubuntu: sudo apt install g++ cmake ninja-build libsodium-dev
+
+git clone https://github.com/mislam09/local-file-transfer
+cd local-file-transfer
+cmake -B build -G Ninja -DLFT_BUILD_TESTS=OFF
+cmake --build build
+sudo cmake --install build      # or run build/lft directly
+```
+
+On the computer that should get the files:
+
+```
+$ lft receive incoming
+Receiving into /root/incoming as 'studio' on port 18300
+  lft send FILE --to 172.17.0.4
+Press Ctrl-C to stop.
+```
+
+On the other one:
+
+```
+$ lft send photos --to 172.17.0.4
+
+First contact with 'studio' at 172.17.0.4:18300
+  ID       dq3p-p3hs-urv4-cci2-cfbn-6m5z-hpvk-ipbt-t76g-shxy-dgz2-nn4s-es7q
+  Code     341 858
+Trust this device only if it shows the same code right now.
+Do the codes match? [y/N] y
+Sending to 'studio' at 172.17.0.4:18300
+ 51%  554 MB of 1.08 GB  313 MB/s  0:02 left  0 of 7 files
+Sent 7 files. 1.08 GB in 1.6 s, 641 MB/s
+```
+
+The receiver asks the same question. After both answers the devices remember each other, and
+`lft send photos --to studio` works without an address. The capture above is from two containers on
+one machine.
+
+If the transfer stops, run the same `lft send` command again. While `lft send` is running it
+reconnects by itself for 30 seconds (`--retry`).
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `lft receive [DIR]` | Wait for files and store them in `DIR` |
+| `lft send PATH... --to DEVICE` | Send files and directories |
+| `lft id [--name NAME]` | Show this device's name and ID, or change the name |
+| `lft peers` | List trusted devices; `peers add NAME ID` and `peers remove NAME` change the list |
+| `lft clean [DIR]` | Delete data kept for resuming |
+
+`lft COMMAND --help` lists the options. Some useful ones:
+
+- `receive --replace` replaces existing files that differ. By default they are kept and reported.
+- `receive --once` stops after one transfer. `receive --known-only` never asks about new devices.
+- `send --limit 20M` caps the rate at 20 MB per second.
+- `send --checksum` compares contents even if size and time match.
+- `--json` writes one event per line for scripts.
+
+The exit status is 0 when everything arrived or was already there, 1 when some files did not, 2 for
+wrong usage, 3 for a failed connection, 4 for a device that is not trusted, 5 for a local error and
+130 after Ctrl-C.
+
+For a machine without a person in front of it, run `lft id` on both devices and
+`lft peers add NAME ID` on each with the other's ID.
+
+## Security
+
+What is protected:
+
+- **Contents, names and sizes of files** are encrypted and authenticated with keys that exist only
+  for one connection. The cryptography is libsodium's `crypto_kx`, `crypto_sign`,
+  `crypto_generichash` and `crypto_secretstream`.
+- **Who you talk to.** Each device has an Ed25519 key, and its ID is that key. On first contact, a
+  machine in the middle has a chance of one in a million per attempt to make both codes match. This
+  only holds if you compare the codes.
+- **The rest of the receiver's disk.** Paths are checked, and symbolic links in the destination are
+  never followed.
+
+What is not:
+
+- A trusted device can send you anything, including unwanted or harmful files, and can fill the
+  disk. It cannot read your files or list the directory, but it can find out whether a file with a
+  given name, size, time or content exists in it.
+- An observer on the network sees the addresses, the time and the amount of data. Someone who
+  connects to a running `lft receive` learns the device name and ID, and someone who gets you to
+  connect to them learns yours.
+- Someone on the network can disturb or block transfers, and can trigger approval questions.
+- With `--to ADDRESS`, any device you trust may answer at that address. `--to NAME` accepts only
+  that one.
+- The secret key is stored unencrypted in `~/.config/lft/secret-key`, readable only by you. Anyone
+  who copies it can pose as your device.
+
+The design has not been reviewed by an independent expert.
+
+[docs/protocol.md](docs/protocol.md) describes the handshake, the pairing, the message flow, crash
+recovery, and what happens with existing files, unusual names, permissions and links.
+
+## Limits
+
+- One file uses one connection. Several connections (`--streams`) only speed up several files.
+- File contents, permission bits and modification times are kept. Symbolic links inside directories,
+  special files, extended attributes, ACLs, hard links and holes in sparse files are not.
+- Resuming reads the existing part again on both sides to check it. This is usually much faster than
+  the network, but not free.
+- An existing file with the same size and modification time counts as unchanged unless `--checksum`
+  is given.
+- The list of files is held in memory, so a tree with millions of files needs memory on the sender.
+- There is no device discovery. You need the address once.
+
+## Tests
+
+```
+cmake -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure -j 4
+```
+
+This takes about a minute and needs Python 3.9 or later. The end-to-end tests run real processes:
+they kill the sender and the receiver with `SIGKILL` at random moments and check every published
+file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, and fill
+up a small disk. CI also runs everything under AddressSanitizer, UndefinedBehaviorSanitizer and
+ThreadSanitizer, and fuzzes the message decoder and the path rules.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). libsodium (ISC licence) is linked. The tests download doctest (MIT
+licence).
