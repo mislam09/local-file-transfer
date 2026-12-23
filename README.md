@@ -59,8 +59,9 @@ one machine.
 The receiver listens on TCP port 18300 (`--port`), which a firewall on that computer has to allow. If
 a device gets a new address, send to the address once and its name works again.
 
-If the transfer stops, run the same `lft send` command again. While `lft send` is running it
-reconnects by itself for 30 seconds (`--retry`).
+If the connection breaks, `lft send` reconnects by itself until 30 seconds pass without progress
+(`--retry`). After that, or if either program was stopped, run the same command again. A send that
+cannot connect in the first place fails at once.
 
 ## Commands
 
@@ -134,23 +135,25 @@ recovery, and what happens with existing files, unusual names, permissions and l
 ## Performance
 
 Measured over loopback on an Apple M6 (12 cores, macOS 27.2) on 2026-12-23 with a release build and
-`python3 bench/bench.py build/lft`. Each figure is the median of three runs. The
-machine was also doing other work (load average about 12), which affects every row.
+`python3 bench/bench.py build/lft`. Each figure is the median of three runs. The machine was also
+doing other work (load average 12 to 17), which moves the figures: an earlier run in the same hour
+gave 538 MB/s instead of 358 MB/s for the 4 GB file.
 
 | Data | Method | MB/s | Files/s | Peak memory, sender / receiver |
 | --- | --- | ---: | ---: | ---: |
-| One 4 GB file | lft | 538 | | 4.5 MB / 4.3 MB |
-| | read, write and flush on the same disk | 2386 | | |
-| | plain TCP from memory cache, not stored | 8796 | | |
-| Eight 250 MB files | lft, 1 stream | 481 | | 4.5 MB / 4.3 MB |
-| | lft, 2 streams | 637 | | 7.1 MB / 6.1 MB |
-| | lft, 4 streams (default) | 1016 | | 9.9 MB / 8.3 MB |
-| | lft, 8 streams | 895 | | 18.8 MB / 15.2 MB |
-| 5000 files of 4 kB | lft, 1 stream | 5 | 1295 | 5.5 MB / 4.5 MB |
-| | lft, 2 streams | 7 | 1734 | 7.1 MB / 5.4 MB |
-| | lft, 4 streams (default) | 18 | 4350 | 10.2 MB / 9.0 MB |
-| | lft, 8 streams | 19 | 4521 | 16.2 MB / 13.5 MB |
-| | read, write and flush on the same disk | 39 | 9596 | |
+| One 4 GB file | lft | 358 | | 4.7 MB / 4.5 MB |
+| | read, write and flush on the same disk | 1917 | | |
+| | plain TCP from memory cache, not stored | 4994 | | |
+| Eight 250 MB files | lft, 1 stream | 427 | | 4.8 MB / 4.6 MB |
+| | lft, 2 streams | 636 | | 6.6 MB / 5.6 MB |
+| | lft, 4 streams (default) | 1125 | | 10.3 MB / 9.8 MB |
+| | lft, 8 streams | 1109 | | 17.0 MB / 13.7 MB |
+| | read, write and flush on the same disk | 3344 | | |
+| 5000 files of 4 kB | lft, 1 stream | 7 | 1780 | 5.1 MB / 4.4 MB |
+| | lft, 2 streams | 11 | 2760 | 7.2 MB / 6.1 MB |
+| | lft, 4 streams (default) | 18 | 4478 | 9.7 MB / 7.8 MB |
+| | lft, 8 streams | 18 | 4277 | 16.2 MB / 13.3 MB |
+| | read, write and flush on the same disk | 39 | 9509 | |
 
 **These are not network results.** Loopback has no real link, and both ends share one processor. The
 figures show the cost of encryption, hashing and storage. They suggest that this machine is fast
