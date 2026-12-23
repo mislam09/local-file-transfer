@@ -192,9 +192,13 @@ void PartialFile::restart() {
   length_ = checkpoint_ = flushed_ = journal_length_ = 0;
 }
 
+void PartialFile::remove(const Destination& destination, const std::string& key) noexcept {
+  ::unlinkat(destination.state_fd(), (key + ".journal").c_str(), 0);
+  ::unlinkat(destination.state_fd(), (key + ".part").c_str(), 0);
+}
+
 void PartialFile::discard() noexcept {
-  ::unlinkat(destination_.state_fd(), journal_name().c_str(), 0);
-  ::unlinkat(destination_.state_fd(), data_name().c_str(), 0);
+  remove(destination_, key_);
   finished_ = true;
 }
 

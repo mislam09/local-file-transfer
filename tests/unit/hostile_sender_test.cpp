@@ -195,6 +195,23 @@ TEST_CASE("contents that do not match their digest are never published") {
   CHECK(target.files_in(target.directory / "in") == 1);
 }
 
+TEST_CASE("a file that the previous connection finishes at the last moment is not received twice") {
+  LiveReceiver target;
+  Hasher hasher;
+  hasher.update(kBlock);
+  Attack old(target);
+  old.accepted_offer(1, "f", kBlock.size());
+  old.send(Start{1, 0});
+  old.send(Data{kBlock});
+  // Another transfer offers the file while the first one still writes it, and has to wait.
+  Attack next(target);
+  next.send(Offer{1, EntryKind::file, 0644, kBlock.size(), 0, "f"});
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK_FALSE(next.session.channel.socket().readable_now());
+  old.send(End{hasher.digest()});
+  CHECK(expect_message<Result>(next.session.channel).status == FileStatus::unchanged);
+}
+
 TEST_CASE("files larger than the disk are refused before any data is sent") {
   LiveReceiver target;
   Attack attack(target);

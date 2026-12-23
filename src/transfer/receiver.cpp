@@ -173,10 +173,17 @@ class IncomingSession {
   }
 
   void consider_file(const Offer& offer) {
+    const std::string key = partial_key(peer_key_, offer.path);
+    auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
+    if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
+    Incoming incoming{offer, std::move(claim), {}, 0, false, 0};
+
+    // Look only while holding the claim: the previous holder may just have finished this file.
     const auto location = receiver_.destination_.locate(offer.path);
     const auto existing = receiver_.destination_.inspect(location);
     if (existing.found == Destination::Found::file && existing.size == offer.size) {
       if (existing.modified_ns == offer.modified_ns && !begin_.compare_contents) {
+        PartialFile::remove(receiver_.destination_, key);
         finish_file(offer, FileStatus::unchanged);
         return;
       }
@@ -184,7 +191,8 @@ class IncomingSession {
       const UniqueFd fd = receiver_.destination_.open_existing(location);
       Hasher hasher;
       if (hash_file(fd.get(), 0, offer.size, hasher, tick())) {
-        incoming_.emplace(offer.index, Incoming{offer, {}, {}, 0, true, 0});
+        incoming.awaiting_comparison = true;
+        incoming_.emplace(offer.index, std::move(incoming));
         send_message(channel_, Decision{offer.index, Action::compare, 0, hasher.digest()});
         return;
       }
@@ -193,7 +201,7 @@ class IncomingSession {
       finish_file(offer, FileStatus::conflict, *reason);
       return;
     }
-    accept_file(offer);
+    accept_file(std::move(incoming));
   }
 
   std::optional<std::string> conflict(const Destination::Existing& existing) const {
@@ -212,15 +220,11 @@ class IncomingSession {
     return {};
   }
 
-  void accept_file(const Offer& offer) {
-    const std::string key = partial_key(peer_key_, offer.path);
-    auto claim = receiver_.active_files_.claim(key, begin_.transfer, channel_.socket());
-    if (!claim) throw Error(ErrorKind::io, "another transfer is writing this file");
-    Incoming incoming{offer, std::move(claim), {}, 0, false, 0};
-
+  void accept_file(Incoming incoming) {
+    const Offer& offer = incoming.offer;
     Decision decision{offer.index, Action::send, 0, {}};
     // New files are created only when their data arrives, which keeps few descriptors open.
-    if (PartialFile::can_resume(receiver_.destination_, key)) {
+    if (PartialFile::can_resume(receiver_.destination_, partial_key(peer_key_, offer.path))) {
       open_partial(incoming);
       decision.offset = incoming.resume_offset = incoming.partial->length();
     }
@@ -232,7 +236,7 @@ class IncomingSession {
       throw Error(ErrorKind::io, "not enough disk space: " + format_size(needed) + " needed, " +
                                      format_size(available) + " free");
     }
-    incoming_.emplace(offer.index, std::move(incoming));
+    incoming_.emplace(decision.index, std::move(incoming));
     send_message(channel_, decision);
   }
 
@@ -245,15 +249,18 @@ class IncomingSession {
   void on_compared(const Compared& compared) {
     const auto found = incoming_.find(compared.index);
     if (found == incoming_.end() || !found->second.awaiting_comparison) out_of_order();
-    const Offer offer = found->second.offer;
+    Incoming incoming = std::move(found->second);
     incoming_.erase(found);
+    incoming.awaiting_comparison = false;
+    const Offer offer = incoming.offer;
     guarded(offer, [&] {
       if (compared.equal) {
+        PartialFile::remove(receiver_.destination_, partial_key(peer_key_, offer.path));
         finish_file(offer, FileStatus::unchanged);
       } else if (!receiver_.options_.replace_existing) {
         finish_file(offer, FileStatus::conflict, "a different file already exists");
       } else {
-        accept_file(offer);
+        accept_file(std::move(incoming));
       }
     });
   }

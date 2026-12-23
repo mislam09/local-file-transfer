@@ -150,9 +150,8 @@ machine was busy with other work (load average about 12), so an idle one should 
 | | read, write and flush on the same disk | 39 | 9596 | |
 
 **These are not network results.** Loopback has no real link, and both ends share one processor. The
-figures show the cost of encryption, hashing and storage: this machine can fill a 2.5 Gbit/s link
-(about 300 MB/s) with one file, and would not fill a 10 Gbit/s link with one. On gigabit Ethernet or
-Wi-Fi the link is the limit. No measurements between two physical computers have been made yet.
+figures show the cost of encryption, hashing and storage. They suggest that this machine is fast
+enough for a 2.5 Gbit/s link (about 300 MB/s) and not for a 10 Gbit/s link with a single file. No measurements between two physical computers have been made yet.
 
 ## Tests
 
@@ -165,7 +164,8 @@ ctest --test-dir build --output-on-failure -j 4
 This takes about a minute and needs Python 3.9 or later. The end-to-end tests run real processes:
 they kill the sender and the receiver with `SIGKILL` at random moments and check every published
 file after each kill, put a proxy in between that cuts, corrupts and stalls the connection, fill up
-a small disk and write to a FAT drive. CI also runs everything under AddressSanitizer, UndefinedBehaviorSanitizer and
+a small disk and write to a FAT drive. CI runs all of this on Linux (x86-64, arm64) and macOS (Intel,
+Apple silicon). It also runs the tests under AddressSanitizer, UndefinedBehaviorSanitizer and
 ThreadSanitizer, and fuzzes the message decoder and the path rules.
 
 ## Licence

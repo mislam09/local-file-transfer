@@ -31,6 +31,8 @@ class PartialFile {
 
   // True when an earlier attempt left something that may be resumed.
   static bool can_resume(const Destination& destination, const std::string& key);
+  // Deletes what an earlier attempt left, if anything.
+  static void remove(const Destination& destination, const std::string& key) noexcept;
 
   // Opens or creates the file. Data from an earlier attempt is verified, which can take a while;
   // `tick` is called throughout. Data that belongs to another source version is dropped. New data

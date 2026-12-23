@@ -7,6 +7,7 @@ destination must equal the source. LFT_KILL_ROUNDS and LFT_SEED change the amoun
 import json
 import os
 import random
+import shutil
 import time
 import unittest
 
@@ -133,6 +134,12 @@ class Recovery(TransferTest):
         # Everything before the checkpoint in front of the damage is kept.
         self.assertGreaterEqual(summary["bytes_transferred"], 40_000_000 - 9_000_000)
         self.assertLess(summary["bytes_transferred"], 40_000_000)
+
+    def test_partial_data_goes_when_the_file_arrived_another_way(self):
+        write_random(self.source / "f", 40_000_000)
+        self.interrupt_after(20_000_000)
+        shutil.copytree(self.source, self.destination / "source", dirs_exist_ok=True)
+        self.assertEqual(self.finish(self.receive())["bytes_transferred"], 0)
 
     def test_clean_removes_partial_data(self):
         write_random(self.source / "f", 40_000_000)
