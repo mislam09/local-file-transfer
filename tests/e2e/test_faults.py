@@ -21,10 +21,14 @@ from harness import TransferTest, free_port, tree_contents, write_random
 
 
 class Fault:
-    """What happens to the sender-to-receiver direction of one connection."""
+    """What happens to one connection.
 
-    def __init__(self, cut_at=None, flip_at=None, stall_at=None, fragment=False):
+    Positions count the bytes from sender to receiver; `cut_after` is a time in seconds.
+    """
+
+    def __init__(self, cut_at=None, cut_after=None, flip_at=None, stall_at=None, fragment=False):
         self.cut_at = cut_at
+        self.cut_after = cut_after
         self.flip_at = flip_at
         self.stall_at = stall_at
         self.fragment = fragment
@@ -65,6 +69,18 @@ class Proxy:
                 continue
             for arguments in ((client, server, fault), (server, client, Fault())):
                 threading.Thread(target=self._pump, args=arguments, daemon=True).start()
+            if fault.cut_after is not None:
+                timer = threading.Timer(fault.cut_after, self._cut, args=(client, server))
+                timer.daemon = True
+                timer.start()
+
+    @staticmethod
+    def _cut(*ends):
+        for end in ends:
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
 
     def _pump(self, source, sink, fault):
         position = 0
@@ -90,11 +106,7 @@ class Proxy:
                 position = end
         except OSError:
             pass
-        for end in (source, sink):
-            try:
-                end.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        self._cut(source, sink)
         source.close()
 
 
@@ -121,6 +133,39 @@ class Network(TransferTest):
         self.assert_same_tree()
         # Orderly disconnects keep everything that arrived, so little is sent twice.
         self.assertLess(events[-1]["bytes_transferred"], 20_000_000 + 40 * (1 << 20))
+
+    def test_a_cut_after_a_long_steady_transfer_is_repaired(self):
+        """The time limit for reconnecting starts at the loss, however long the file took so far."""
+        write_random(self.source / "f", 40_000_000)
+        proxy = self.proxied([Fault(cut_after=2.5)])
+        result = self.send(proxy, "--limit", "10M", "--retry", "1")
+        self.assertEqual(result.stderr.count("Reconnecting"), 1)
+        self.assert_same_tree()
+
+    def test_a_cut_of_the_idle_primary_connection_is_repaired(self):
+        """One connection has nothing left to send while another one is busy with a large file."""
+        write_random(self.source / "a", 4_000_000)
+        write_random(self.source / "b", 40_000_000)
+        proxy = self.proxied([Fault(cut_after=3)])
+        result = self.send(proxy, "--limit", "10M", "--retry", "1")
+        self.assertEqual(result.stderr.count("Reconnecting"), 1)
+        self.assertEqual(proxy.connections, 3)
+        self.assert_same_tree()
+
+    def test_a_silent_link_is_replaced_when_both_time_limits_are_equal(self):
+        """As with the default options, where both are 30 seconds."""
+        write_random(self.source / "f", 20_000_000)
+        proxy = self.proxied([Fault(stall_at=6_000_000)])
+        result = self.send(proxy, "--timeout", "5", "--retry", "5")
+        self.assertEqual(result.stderr.count("Reconnecting"), 1)
+        self.assert_same_tree()
+
+    def test_a_link_that_never_gets_further_is_given_up(self):
+        write_random(self.source / "f", 20_000_000)
+        # Less than the receiver keeps, so every attempt starts from zero.
+        proxy = self.proxied([Fault(cut_at=2_000_000)] * 100)
+        result = self.send(proxy, "--retry", "3", expect=3)
+        self.assertGreater(result.stderr.count("Reconnecting"), 2)
 
     def test_corrupted_bytes_are_detected_and_sent_again(self):
         write_random(self.source / "f", 20_000_000)

@@ -22,7 +22,7 @@ struct SendOptions {
   bool compare_contents = false;
   std::uint64_t bytes_per_second = 0;  // zero for no limit
   std::chrono::seconds timeout{30};
-  std::chrono::seconds retry_for{30};  // how long to keep reconnecting without any progress
+  std::chrono::seconds retry_for{30};  // how long to try to replace a lost connection
 };
 
 struct FileOutcome {

@@ -27,6 +27,7 @@ namespace {
 constexpr auto kConnectTimeout = std::chrono::seconds(10);
 // The receiver flushes its disk before it confirms the end of a transfer.
 constexpr auto kFinishTimeout = std::chrono::minutes(5);
+constexpr auto kFirstBackoff = std::chrono::milliseconds(250);
 constexpr auto kMaxBackoff = std::chrono::milliseconds(4000);
 // Small files are offered ahead of time so that each one does not cost a round trip. Large ones are
 // taken one by one, which leaves the rest to the other streams.
@@ -121,6 +122,10 @@ struct Job {
   Cancel stop;                             // ends all streams
   std::optional<DeviceKey> expected_peer;  // set before the second stream starts
 
+  // Goes up when a file is finished or gets further than before, on any stream. While it stands
+  // still, the streams may only spend SendOptions::retry_for without a connection.
+  std::atomic<std::uint64_t> progress = 0;
+
   std::uint64_t bytes_total;
   std::atomic<std::uint64_t> files_received = 0;
   std::atomic<std::uint64_t> files_unchanged = 0;
@@ -150,33 +155,46 @@ class Stream {
     }
     peer_ = authorise(session, Role::client, job_.identity, job_.peers, job_.approver,
                       job_.options.target.to_string());
+    session.channel.socket().set_idle_timeout(job_.options.timeout);
+    send_message(session.channel, Begin{job_.id, primary_, job_.options.compare_contents,
+                                        job_.tree.files.size(), job_.tree.total_bytes});
+    expect_message<Ready>(session.channel);
     session_.emplace(std::move(session));
-    channel().socket().set_idle_timeout(job_.options.timeout);
-    send_message(channel(), Begin{job_.id, primary_, job_.options.compare_contents,
-                                  job_.tree.files.size(), job_.tree.total_bytes});
-    expect_message<Ready>(channel());
   }
 
   const Peer& peer() const { return peer_; }
   std::string address() { return channel().socket().peer_address(); }
 
-  // Sends files until none are left. Connection problems lead to a new connection as long as there
-  // is progress in between.
+  // Sends files until none are left. A lost connection is replaced until the time spent without one
+  // reaches the limit. Only that time counts, because a working connection can go for minutes
+  // without visible progress while both sides hash the data they already have.
   void run() {
-    last_progress_ = Socket::Clock::now();
-    auto backoff = std::chrono::milliseconds(250);
+    using Clock = Socket::Clock;
+    auto disconnected_since = Clock::now();
+    Clock::duration disconnected{};
+    std::uint64_t progress = job_.progress;
+    auto backoff = kFirstBackoff;
     for (;;) {
       try {
-        if (!session_ && !primary_ && job_.queue.wait({})) return;
-        if (!session_) connect();
+        if (!session_) {
+          if (!primary_ && job_.queue.wait({})) return;
+          connect();
+          disconnected += Clock::now() - disconnected_since;
+        }
         run_session();
         return;
       } catch (const Error& error) {
+        const auto now = Clock::now();
+        if (!session_) disconnected += now - disconnected_since;
+        disconnected_since = now;
+        if (const std::uint64_t latest = job_.progress; latest != progress) {
+          progress = latest;
+          disconnected = {};
+          backoff = kFirstBackoff;
+        }
         return_unfinished();
         session_.reset();
-        const auto stalled = Socket::Clock::now() - last_progress_;
-        if (error.kind() != ErrorKind::network || stalled > job_.options.retry_for) throw;
-        if (stalled < backoff) backoff = std::chrono::milliseconds(250);
+        if (error.kind() != ErrorKind::network || disconnected >= job_.options.retry_for) throw;
         job_.events.reconnecting(error.what());
         sleep_for(backoff, job_.stop);
         backoff = std::min(backoff * 2, kMaxBackoff);
@@ -243,7 +261,7 @@ class Stream {
       ++confirmed;
     }
     directories_sent_ = true;
-    last_progress_ = Socket::Clock::now();
+    ++job_.progress;
   }
 
   void offer_files() {
@@ -286,7 +304,6 @@ class Stream {
       if (!in_flight_.contains(result->index)) {
         throw Error(ErrorKind::protocol, "the peer reported on an unknown file");
       }
-      last_progress_ = Socket::Clock::now();
       resolve(result->index, result->status, result->reason);
     } else if (!std::holds_alternative<KeepAlive>(message)) {
       throw Error(ErrorKind::protocol, "the peer sent a message out of order");
@@ -337,7 +354,7 @@ class Stream {
         position = 0;
       }
     }
-    note_resume_point(decision.index, position);
+    note_position(decision.index, position);
     count(file, position);
     send_message(channel(), Start{decision.index, position});
 
@@ -355,6 +372,7 @@ class Stream {
       job_.limiter.wait(length, job_.stop);
       channel().send(block);
       position += length;
+      note_position(decision.index, position);
       count(file, length);
       job_.bytes_transferred += length;
       // The receiver only writes now if something went wrong or an earlier file finished.
@@ -395,12 +413,13 @@ class Stream {
     job_.queue.give_back(index);
   }
 
-  // A stream only counts as making progress when a file gets further than it ever was.
-  void note_resume_point(std::uint64_t index, std::uint64_t position) {
+  // Sending the same part again after each loss is not progress, or a link that always breaks at
+  // the same point would be tried for ever.
+  void note_position(std::uint64_t index, std::uint64_t position) {
     std::uint64_t& furthest = furthest_[index];
     if (position > furthest) {
       furthest = position;
-      last_progress_ = Socket::Clock::now();
+      ++job_.progress;
     }
   }
 
@@ -425,6 +444,7 @@ class Stream {
     if (status == FileStatus::received) ++job_.files_received;
     if (status == FileStatus::unchanged) ++job_.files_unchanged;
     furthest_.erase(index);
+    ++job_.progress;
     job_.report(entry.remote, status, reason, entry.size);
     job_.queue.resolve();
   }
@@ -447,8 +467,7 @@ class Stream {
   std::uint64_t offered_bytes_ = 0;
   std::deque<Decision> ready_;  // files the receiver is waiting for
   std::map<std::uint64_t, int> attempts_;
-  std::map<std::uint64_t, std::uint64_t> furthest_;
-  Socket::Clock::time_point last_progress_;
+  std::map<std::uint64_t, std::uint64_t> furthest_;  // the most that was sent of a file
   std::vector<std::uint8_t> buffer_;  // one Data record: type byte, then file contents
   Hasher hasher_;                     // of the file being sent; may be in use by hash_thread_
   HashThread hash_thread_;
