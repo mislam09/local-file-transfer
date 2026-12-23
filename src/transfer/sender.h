@@ -53,6 +53,7 @@ class SendEvents {
  public:
   virtual ~SendEvents() = default;
   virtual void connected(const Peer& peer, const std::string& address) = 0;
+  // A working connection was lost. Called once when several are lost at the same time.
   virtual void reconnecting(const std::string& reason) = 0;
   virtual void file_finished(const FileOutcome& outcome, std::uint64_t size) = 0;
   // Called about four times a second once connected.

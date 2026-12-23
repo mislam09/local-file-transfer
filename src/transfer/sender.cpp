@@ -82,6 +82,21 @@ class FileQueue {
   std::size_t unresolved_;
 };
 
+// Marks one stream as disconnected. An outage usually hits all streams, and only the first one to
+// notice should report it.
+class Outage {
+ public:
+  explicit Outage(std::atomic<int>& streams) : streams_(streams), first_(streams++ == 0) {}
+  ~Outage() { --streams_; }
+  Outage(const Outage&) = delete;
+  Outage& operator=(const Outage&) = delete;
+  bool first() const { return first_; }
+
+ private:
+  std::atomic<int>& streams_;
+  bool first_;
+};
+
 // State shared by the streams of one transfer.
 struct Job {
   Job(const SourceTree& source, const SendOptions& send_options, const Identity& own_identity,
@@ -125,6 +140,7 @@ struct Job {
   // Goes up when a file is finished or gets further than before, on any stream. While it stands
   // still, the streams may only spend SendOptions::retry_for without a connection.
   std::atomic<std::uint64_t> progress = 0;
+  std::atomic<int> streams_disconnected = 0;
 
   std::uint64_t bytes_total;
   std::atomic<std::uint64_t> files_received = 0;
@@ -173,6 +189,7 @@ class Stream {
     auto disconnected_since = Clock::now();
     Clock::duration disconnected{};
     std::uint64_t progress = job_.progress;
+    std::optional<Outage> outage;
     auto backoff = kFirstBackoff;
     for (;;) {
       try {
@@ -180,12 +197,14 @@ class Stream {
           if (!primary_ && job_.queue.wait({})) return;
           connect();
           disconnected += Clock::now() - disconnected_since;
+          outage.reset();
         }
         run_session();
         return;
       } catch (const Error& error) {
         const auto now = Clock::now();
-        if (!session_) disconnected += now - disconnected_since;
+        const bool was_connected = session_.has_value();
+        if (!was_connected) disconnected += now - disconnected_since;
         disconnected_since = now;
         if (const std::uint64_t latest = job_.progress; latest != progress) {
           progress = latest;
@@ -195,7 +214,9 @@ class Stream {
         return_unfinished();
         session_.reset();
         if (error.kind() != ErrorKind::network || disconnected >= job_.options.retry_for) throw;
-        job_.events.reconnecting(error.what());
+        if (was_connected && outage.emplace(job_.streams_disconnected).first()) {
+          job_.events.reconnecting(error.what());
+        }
         sleep_for(backoff, job_.stop);
         backoff = std::min(backoff * 2, kMaxBackoff);
       } catch (...) {

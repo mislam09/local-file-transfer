@@ -129,7 +129,7 @@ class Network(TransferTest):
         result = self.send(proxy, "--streams", "1", "--json")
         events = [json.loads(line) for line in result.stdout.splitlines()]
         # The file may be complete before every cut was used.
-        self.assertGreaterEqual(sum(e["event"] == "reconnecting" for e in events), 7)
+        self.assertGreaterEqual(proxy.connections, 8)
         self.assert_same_tree()
         # Orderly disconnects keep everything that arrived, so little is sent twice.
         self.assertLess(events[-1]["bytes_transferred"], 20_000_000 + 40 * (1 << 20))
@@ -202,7 +202,8 @@ class Network(TransferTest):
         process.communicate()
 
     def test_giving_up_without_a_receiver(self):
-        write_random(self.source / "f", 20_000_000)
+        for name in "fgh":
+            write_random(self.source / name, 20_000_000)
         write_random(self.source / "small", 10)
         receiver = self.receive()
         process = self.sender.start("send", self.source, "--to", receiver.address, "--limit",
@@ -211,7 +212,8 @@ class Network(TransferTest):
         receiver.kill()
         output, errors = process.communicate(timeout=20)
         self.assertEqual(process.returncode, 3, output)
-        self.assertIn("Reconnecting", errors)
+        # Several connections and several attempts, but one outage.
+        self.assertEqual(errors.count("Reconnecting"), 1)
 
     def test_noise_and_idle_connections_do_not_disturb_the_receiver(self):
         write_random(self.source / "f", 1_000_000)
