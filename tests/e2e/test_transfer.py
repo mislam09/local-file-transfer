@@ -3,6 +3,7 @@
 import json
 import os
 import signal
+import sys
 import time
 import unittest
 
@@ -204,6 +205,29 @@ class Transfer(TransferTest):
         self.send(receiver, "--limit", "2M")
         self.assertGreater(time.monotonic() - start, 1.2)
         self.assert_same_tree()
+
+    def peak_memory(self, size):
+        """Peak resident memory of sender and receiver in MB for one file of the given size."""
+        name = f"zeros-{size}"
+        with open(self.source / name, "wb") as file:
+            file.truncate(size)
+        receiver = self.receive("--once")
+        sender = self.sender.start("send", self.source / name, "--to", receiver.address)
+        peaks = []
+        for process in (sender, receiver.process):
+            _, status, usage = os.wait4(process.pid, 0)
+            process.returncode = os.waitstatus_to_exitcode(status)
+            self.assertEqual(process.returncode, 0)
+            peaks.append(usage.ru_maxrss / (1e6 if sys.platform == "darwin" else 1e3))
+        sender.communicate()
+        receiver.wait()
+        self.assertEqual((self.destination / name).stat().st_size, size)
+        return peaks
+
+    def test_memory_does_not_grow_with_the_file(self):
+        small, large = self.peak_memory(10_000_000), self.peak_memory(600_000_000)
+        for before, after in zip(small, large):
+            self.assertLess(after, before + 20)
 
     def test_interrupting_the_sender(self):
         write_random(self.source / "f", 20_000_000)
