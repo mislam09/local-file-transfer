@@ -239,7 +239,7 @@ class Stream {
   SecureChannel& channel() { return session_->channel; }
 
   void run_session() {
-    if (primary_ && !directories_sent_) send_directories();
+    if (primary_) send_directories();
     for (;;) {
       offer_files();
       if (!ready_.empty()) {
@@ -265,8 +265,8 @@ class Stream {
 
   void send_directories() {
     const auto& directories = job_.tree.directories;
-    std::size_t confirmed = 0;
-    for (std::size_t sent = 0; confirmed < directories.size();) {
+    std::size_t& confirmed = directories_confirmed_;
+    for (std::size_t sent = confirmed; confirmed < directories.size();) {
       if (sent < directories.size() && sent - confirmed < kMaxOutstandingOffers) {
         const SourceEntry& entry = directories[sent];
         send_message(channel(), Offer{sent, EntryKind::directory,
@@ -280,9 +280,8 @@ class Stream {
         job_.report(directories[confirmed].remote, FileStatus::failed, result.reason, 0);
       }
       ++confirmed;
+      ++job_.progress;
     }
-    directories_sent_ = true;
-    ++job_.progress;
   }
 
   void offer_files() {
@@ -483,7 +482,7 @@ class Stream {
   const bool primary_;
   Peer peer_;
   std::optional<Session> session_;
-  bool directories_sent_ = false;
+  std::size_t directories_confirmed_ = 0;
   std::map<std::uint64_t, InFlight> in_flight_;  // offered, without a result yet
   std::uint64_t offered_bytes_ = 0;
   std::deque<Decision> ready_;  // files the receiver is waiting for
