@@ -11,6 +11,7 @@ if(NOT (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
 endif()
 
 option(LFT_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(LFT_BUILD_FUZZERS "Build the libFuzzer targets (needs Clang with libFuzzer)" OFF)
 option(LFT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 set(LFT_SANITIZE "" CACHE STRING "Sanitizers to build with, for example address,undefined")
 
@@ -68,4 +69,8 @@ install(TARGETS lft RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(LFT_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+endif()
+
+if(LFT_BUILD_FUZZERS)
+  add_subdirectory(fuzz)
 endif()
