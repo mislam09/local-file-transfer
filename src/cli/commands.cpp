@@ -43,7 +43,7 @@ Exit status:
   3    the connection failed
   4    the other device is not trusted, or refused
   5    a local error, such as an unwritable directory
-  130  interrupted
+  130  interrupted; stopping a receiver without --once is not an error and gives 0
 )";
 
 constexpr const char* kReceiveHelp = R"(Usage: lft receive [DIR] [options]

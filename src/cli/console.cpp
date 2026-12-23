@@ -306,15 +306,15 @@ void ReceiveReporter::transfer_finished(const IncomingTransfer& transfer) {
   if (transfer.files_unchanged > 0) {
     line += ", " + std::to_string(transfer.files_unchanged) + " already here";
   }
-  if (transfer.files_refused > 0) {
-    line += ", " + std::to_string(transfer.files_refused) + " not received";
+  if (transfer.refused > 0) {
+    line += ", " + std::to_string(transfer.refused) + " not received";
   }
   line += ". " + volume_text(transfer.bytes_done, transfer.bytes_transferred, seconds);
   console_.message(line);
   console_.event("transfer_finished", {{"peer", transfer.peer_name},
                                        {"files_received", transfer.files_received.load()},
                                        {"files_unchanged", transfer.files_unchanged.load()},
-                                       {"files_refused", transfer.files_refused.load()},
+                                       {"refused", transfer.refused.load()},
                                        {"bytes_transferred", transfer.bytes_transferred.load()},
                                        {"seconds", seconds}});
 }

@@ -40,7 +40,7 @@ struct IncomingTransfer {
   std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
   std::atomic<std::uint64_t> files_received = 0;
   std::atomic<std::uint64_t> files_unchanged = 0;
-  std::atomic<std::uint64_t> files_refused = 0;      // conflicts and failures
+  std::atomic<std::uint64_t> refused = 0;            // conflicts and failures, also of directories
   std::atomic<std::uint64_t> bytes_done = 0;         // includes data that did not need sending
   std::atomic<std::uint64_t> bytes_transferred = 0;  // file contents that crossed the network
   std::atomic<int> connections = 0;
@@ -65,8 +65,9 @@ class Receiver {
            ReceiveEvents& events, const Cancel& cancel);
   ~Receiver();
 
-  // Serves until cancelled or, with `once`, until one transfer has finished. Returns false when
-  // that transfer had files that were not received.
+  // Serves until cancelled, which is how a permanent receiver normally ends. With `once` it serves
+  // until one transfer has finished and returns false when something in it was not received; being
+  // cancelled before that throws.
   bool run();
 
  private:
@@ -98,7 +99,7 @@ class Receiver {
   std::mutex transfers_mutex_;  // guards transfers_
   std::map<TransferKey, std::shared_ptr<IncomingTransfer>> transfers_;
   std::atomic<bool> once_done_ = false;
-  std::atomic<bool> once_ok_ = false;
+  std::atomic<bool> once_failed_ = false;
   std::list<Connection> connections_;
 };
 

@@ -239,7 +239,34 @@ class Transfer(TransferTest):
         process.communicate(timeout=5)
         self.assertEqual(process.returncode, 130)
         self.assertEqual(tree_contents(self.destination / "source"), {})
-        self.assertEqual(receiver.stop(), 0)
+        self.assertEqual(receiver.stop(), 0)  # stopping is the normal end of a permanent receiver
+
+    def test_interrupting_a_receiver_that_waits_for_one_transfer(self):
+        """A script that continues after "receive --once" must not run with nothing received."""
+        idle = self.receive("--once")
+        self.assertEqual(idle.stop(), 130)
+
+        write_random(self.source / "f", 20_000_000)
+        busy = self.receive("--once")
+        process = self.sender.start("send", self.source, "--to", busy.address, "--limit", "5M",
+                                    "--retry", "0")
+        busy.wait_for("transfer_started")
+        time.sleep(1)
+        self.assertEqual(busy.stop(), 130)
+        process.communicate(timeout=20)
+        self.assertEqual(process.returncode, 3)
+        self.assertEqual(tree_contents(self.destination / "source"), {})
+
+    def test_both_sides_agree_about_a_failed_directory(self):
+        (self.source / "empty").mkdir()
+        (self.source / "f").write_text("x")
+        (self.destination / "source").mkdir()
+        (self.destination / "source/empty").write_text("in the way")
+        receiver = self.receive("--once")
+        result = self.send(receiver, "--json", expect=1)
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1])["failed"], 1)
+        self.assertEqual(receiver.wait(), 1)
+        self.assertEqual(receiver.of_type("transfer_finished")[0]["refused"], 1)
 
 
 class Usage(TransferTest):

@@ -105,19 +105,14 @@ class IncomingSession {
 
   void finish_file(const Offer& offer, FileStatus status, std::string reason = {}) {
     const Result result{offer.index, status, std::move(reason)};
-    if (offer.kind == EntryKind::file) {
-      switch (status) {
-        case FileStatus::received:
-          ++transfer_->files_received;
-          break;
-        case FileStatus::unchanged:
-          ++transfer_->files_unchanged;
-          transfer_->bytes_done += offer.size;
-          break;
-        case FileStatus::conflict:
-        case FileStatus::failed:
-          ++transfer_->files_refused;
-          break;
+    if (status == FileStatus::conflict || status == FileStatus::failed) {
+      ++transfer_->refused;
+    } else if (offer.kind == EntryKind::file) {
+      if (status == FileStatus::unchanged) {
+        ++transfer_->files_unchanged;
+        transfer_->bytes_done += offer.size;
+      } else {
+        ++transfer_->files_received;
       }
     }
     receiver_.events_.file_finished(offer, result);
@@ -437,7 +432,8 @@ bool Receiver::run() {
   }
   if (cancel_.requested()) stop_.request();
   reap_connections(true);
-  return once_done_ ? once_ok_.load() : true;
+  if (options_.once && !once_done_) cancel_.check();
+  return !once_failed_;
 }
 
 void Receiver::add_connection(Socket socket) {
@@ -532,7 +528,8 @@ void Receiver::finish_transfer(const DeviceKey& peer, const TransferId& id) {
   }
   events_.transfer_finished(*transfer);
   if (options_.once) {
-    once_ok_ = transfer->files_refused == 0;
+    // Another transfer that is already running may still finish after this one.
+    if (transfer->refused > 0) once_failed_ = true;
     once_done_ = true;
   }
 }

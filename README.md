@@ -81,9 +81,9 @@ cannot connect in the first place fails at once.
 - `send --checksum` compares contents even if size and time match.
 - `--json` writes one event per line for scripts.
 
-The exit status is 0 when everything arrived or was already there, 1 when some files did not, 2 for
+The exit status is 0 when everything arrived or was already there, 1 when something did not, 2 for
 wrong usage, 3 for a failed connection, 4 for a device that is not trusted, 5 for a local error and
-130 after Ctrl-C.
+130 after Ctrl-C. Ctrl-C is the normal way to stop `receive` without `--once` and gives 0 there.
 
 For a machine without a person in front of it, run `lft id` on both devices and
 `lft peers add NAME ID` on each with the other's ID.
