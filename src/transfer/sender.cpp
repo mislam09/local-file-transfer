@@ -476,17 +476,17 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
           std::min<std::size_t>(options.streams, std::max<std::size_t>(tree.files.size(), 1));
       std::deque<Stream> streams;
       std::vector<std::thread> others;
-      for (std::size_t i = 1; i < count; ++i) {
-        Stream& stream = streams.emplace_back(job, false);
-        others.emplace_back([&stream] {
-          try {
-            stream.run();
-          } catch (const std::exception&) {
-            // Its files are back in the queue, where the primary stream picks them up.
-          }
-        });
-      }
       try {
+        for (std::size_t i = 1; i < count; ++i) {
+          Stream& stream = streams.emplace_back(job, false);
+          others.emplace_back([&stream] {
+            try {
+              stream.run();
+            } catch (const std::exception&) {
+              // Its files are back in the queue, where the primary stream picks them up.
+            }
+          });
+        }
         primary.run();
       } catch (...) {
         error = std::current_exception();

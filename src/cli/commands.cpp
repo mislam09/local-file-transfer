@@ -224,7 +224,7 @@ int send(std::span<char* const> words, const Cancel& cancel) {
 
   const std::vector<std::filesystem::path> items(arguments.positional().begin(),
                                                  arguments.positional().end());
-  const SourceTree tree = scan_sources(items);
+  const SourceTree tree = scan_sources(items, cancel);
   Console console(output_mode(arguments), arguments.has("--verbose"));
   ConsoleApprover approver(console, true, cancel);
   SendReporter reporter(console);

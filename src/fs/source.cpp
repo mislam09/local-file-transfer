@@ -14,7 +14,7 @@ namespace {
 
 class Scanner {
  public:
-  explicit Scanner(SourceTree& tree) : tree_(tree) {}
+  Scanner(SourceTree& tree, const Cancel& cancel) : tree_(tree), cancel_(cancel) {}
 
   void add_item(const std::filesystem::path& item) {
     std::error_code error;
@@ -65,6 +65,7 @@ class Scanner {
   }
 
   void visit_children(const std::filesystem::path& local, const std::string& remote) {
+    cancel_.check();
     std::error_code error;
     std::vector<std::string> names;
     std::filesystem::directory_iterator it(local, error);
@@ -93,6 +94,7 @@ class Scanner {
   }
 
   SourceTree& tree_;
+  const Cancel& cancel_;
   std::set<std::string> names_;
   std::uint32_t root_ = 0;
 };
@@ -105,9 +107,9 @@ std::filesystem::path SourceTree::local_path(const SourceEntry& entry) const {
   return root.local / entry.remote.substr(root.remote.size() + 1);
 }
 
-SourceTree scan_sources(const std::vector<std::filesystem::path>& items) {
+SourceTree scan_sources(const std::vector<std::filesystem::path>& items, const Cancel& cancel) {
   SourceTree tree;
-  Scanner scanner(tree);
+  Scanner scanner(tree, cancel);
   for (const auto& item : items) scanner.add_item(item);
   std::ranges::stable_sort(tree.files, std::ranges::greater{}, &SourceEntry::size);
   return tree;

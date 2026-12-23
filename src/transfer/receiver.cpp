@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -414,11 +415,16 @@ void Receiver::add_connection(Socket socket) {
   }
   if (connections_.size() >= kMaxConnections) return;
   Connection& connection = connections_.emplace_back(socket.duplicate());
-  connection.thread = std::thread([this, &connection, s = std::move(socket)]() mutable {
-    serve(std::move(s), connection);
-    connection.settle();
-    connection.done = true;
-  });
+  try {
+    connection.thread = std::thread([this, &connection, s = std::move(socket)]() mutable {
+      serve(std::move(s), connection);
+      connection.settle();
+      connection.done = true;
+    });
+  } catch (const std::system_error& error) {
+    connections_.pop_back();
+    events_.connection_failed("a new client", error.what());
+  }
 }
 
 void Receiver::reap_connections(bool wait) {

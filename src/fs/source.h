@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "base/cancel.h"
+
 namespace lft {
 
 struct SourceEntry {
@@ -40,6 +42,6 @@ struct SourceTree {
 
 // Symbolic links named directly are followed. Links found inside directories are skipped. Throws
 // Error{usage} when an item does not exist or two items would get the same name.
-SourceTree scan_sources(const std::vector<std::filesystem::path>& items);
+SourceTree scan_sources(const std::vector<std::filesystem::path>& items, const Cancel& cancel);
 
 }  // namespace lft
