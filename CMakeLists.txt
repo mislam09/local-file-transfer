@@ -32,7 +32,8 @@ add_library(lft_core STATIC
   src/base/cancel.cpp
   src/base/error.cpp
   src/base/files.cpp
-  src/base/text.cpp)
+  src/base/text.cpp
+  src/net/socket.cpp)
 target_include_directories(lft_core PUBLIC src)
 target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
 target_compile_definitions(lft_core PRIVATE LFT_VERSION="${PROJECT_VERSION}")
