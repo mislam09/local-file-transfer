@@ -157,7 +157,19 @@ gave 538 MB/s instead of 358 MB/s for the 4 GB file.
 
 **These are not network results.** Loopback has no real link, and both ends share one processor. The
 figures show the cost of encryption, hashing and storage. They suggest that this machine is fast
-enough for a 2.5 Gbit/s link (about 300 MB/s) and not for a 10 Gbit/s link with a single file. No measurements between two physical computers have been made yet.
+enough for a 2.5 Gbit/s link (about 300 MB/s) and not for a 10 Gbit/s link with a single file.
+
+Single runs between two Linux containers on that machine, with an emulated link (`tc netem`):
+
+| Link | Data | Streams | Result |
+| --- | --- | ---: | ---: |
+| 2 ms delay | One 200 MB file | 1 | 179 MB/s |
+| 2 ms delay | 4000 files of 3 kB | 1 | 5.2 s |
+| 2 ms delay | 4000 files of 3 kB | 4 | 1.9 s |
+| 20 ms delay, 0.5% packet loss | One 200 MB file | 1 | about 1.5 MB/s |
+
+The last row is what one TCP connection does when packets get lost, so expect a single large file to
+be slow on poor Wi-Fi. No measurements between two physical computers have been made yet.
 
 ## Tests
 
