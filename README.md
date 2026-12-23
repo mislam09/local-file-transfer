@@ -59,9 +59,10 @@ one machine.
 The receiver listens on TCP port 18300 (`--port`), which a firewall on that computer has to allow. If
 a device gets a new address, send to the address once and its name works again.
 
-If the connection breaks, `lft send` reconnects by itself until 30 seconds pass without progress
-(`--retry`). After that, or if either program was stopped, run the same command again. A send that
-cannot connect in the first place fails at once.
+If the connection breaks, `lft send` tries for 30 seconds (`--retry`) to get it back, and continues
+where it was. A link that only goes silent, like a pulled cable, is noticed after 30 seconds
+(`--timeout`). If the connection does not come back in time, or either program was stopped, run the
+same command again. A send that cannot connect in the first place fails at once.
 
 ## Commands
 

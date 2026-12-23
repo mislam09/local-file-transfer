@@ -77,7 +77,7 @@ Symbolic links inside directories and special files are skipped.
   --streams N             files to send at the same time, 1 to 16 (default 4)
   --checksum              compare contents even if size and time are the same
   --limit RATE            bytes per second at most, for example 500k or 20M
-  --retry SECONDS         after losing the connection, keep trying this long (default 30)
+  --retry SECONDS         how long to try to replace a lost connection (default 30)
   --timeout SECONDS       give up on a silent connection (default 30)
   --verbose               list every file
   --json                  write events as JSON lines

@@ -71,6 +71,12 @@ and tries the file again, at most three times.
 A side that hashes or waits sends a keep-alive every two seconds. A side that hears nothing for 30
 seconds (`--timeout`) closes the connection.
 
+The sender replaces a lost connection until it has spent 30 seconds (`--retry`) without one. The
+clock starts at the loss and goes back to zero when any stream finishes a file or gets further in one
+than before. A link that always breaks at the same point is therefore given up. The transfer ID stays
+the same, so the receiver can tell that an entry is offered again because its result was lost, and
+counts it once.
+
 ## Storage
 
 Data goes to `.lft-partial/<key>.part` in the destination. The key is a hash of the sender's device
