@@ -7,8 +7,9 @@
 set(LFT_SODIUM AUTO CACHE STRING "Where libsodium comes from: AUTO, SYSTEM or PINNED")
 set_property(CACHE LFT_SODIUM PROPERTY STRINGS AUTO SYSTEM PINNED)
 
-set(LFT_SODIUM_VERSION 1.0.20)
-set(LFT_SODIUM_SHA256 ebb65ef6ca439333c2bb41a0c1990587288da07f6c7fd07cb3a18cc18d30ce19)
+# Before changing the hash, check the archive against the signature published next to it.
+set(LFT_SODIUM_VERSION 1.0.23)
+set(LFT_SODIUM_SHA256 7a43b97568d3a6b6dbfe1ccef8f13a7a0a04d8ec06499c0353014d5bfe47adf4)
 
 add_library(lft_sodium INTERFACE)
 add_library(lft::sodium ALIAS lft_sodium)

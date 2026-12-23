@@ -24,6 +24,9 @@ TEST_CASE("a device ID survives formatting, and typing mistakes do not") {
   CHECK_FALSE(parse_device_id(id.substr(0, id.size() - 1)));
   CHECK_FALSE(parse_device_id(id + "a"));
   CHECK_FALSE(parse_device_id(std::string(52, 'a')));  // the all-zero key
+  // A point outside the main group: the base point plus the point of order two. libsodium 1.0.20
+  // and earlier accept it (CVE-2025-69277).
+  CHECK_FALSE(parse_device_id("swmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmztgmq"));
   id[0] = '1';
   CHECK_FALSE(parse_device_id(id));
 }
