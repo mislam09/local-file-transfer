@@ -44,6 +44,10 @@ struct IncomingTransfer {
   std::atomic<std::uint64_t> bytes_done = 0;         // includes data that did not need sending
   std::atomic<std::uint64_t> bytes_transferred = 0;  // file contents that crossed the network
   std::atomic<int> connections = 0;
+  // The most that `bytes_done` has been. That falls when a connection is lost, until the sender
+  // offers the file again and the part that was kept has been checked. For showing the progress;
+  // only the thread that calls ReceiveEvents::progress() uses it.
+  std::uint64_t bytes_shown = 0;
 
   // The latest results of each connection. If it breaks, the sender may not have seen them and
   // offers those entries again. They must not count twice.

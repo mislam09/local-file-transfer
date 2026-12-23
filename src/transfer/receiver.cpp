@@ -500,6 +500,8 @@ bool Receiver::run() {
     {
       const std::lock_guard lock(transfers_mutex_);
       for (const auto& [key, transfer] : transfers_) {
+        const std::uint64_t done = std::min(transfer->bytes_done.load(), transfer->expected_bytes);
+        transfer->bytes_shown = std::max(transfer->bytes_shown, done);
         if (transfer->connections > 0) active.push_back(transfer);
       }
     }

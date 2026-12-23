@@ -352,7 +352,7 @@ void ReceiveReporter::progress(const std::vector<std::shared_ptr<const IncomingT
   std::uint64_t total = 0;
   std::uint64_t transferred = 0;
   for (const auto& transfer : active) {
-    done += std::min<std::uint64_t>(transfer->bytes_done, transfer->expected_bytes);
+    done += transfer->bytes_shown;
     total += transfer->expected_bytes;
     transferred += transfer->bytes_transferred;
   }

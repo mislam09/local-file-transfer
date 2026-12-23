@@ -1,6 +1,7 @@
 // A receiver facing a peer that breaks the rules.
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -39,6 +40,8 @@ struct TotalsOnly : ReceiveEvents {
   std::atomic<std::uint64_t> received = 0;
   std::atomic<std::uint64_t> refused = 0;
   std::atomic<std::uint64_t> bytes_done = 0;
+  std::atomic<std::uint64_t> progress_reports = 0;
+  std::atomic<std::uint64_t> bytes_shown = 0;
 
   void listening(std::uint16_t, const PartialSummary&) override {}
   void transfer_started(const IncomingTransfer&) override {}
@@ -50,8 +53,19 @@ struct TotalsOnly : ReceiveEvents {
   }
   void file_finished(const Offer&, const Result&) override {}
   void connection_failed(const std::string&, const std::string&) override {}
-  void progress(const std::vector<std::shared_ptr<const IncomingTransfer>>&) override {}
+  void progress(const std::vector<std::shared_ptr<const IncomingTransfer>>& active) override {
+    if (active.empty()) return;
+    bytes_shown = active.front()->bytes_shown;
+    ++progress_reports;
+  }
 };
+
+void wait_until(const std::function<bool()>& condition) {
+  for (int i = 0; i < 500 && !condition(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  CHECK(condition());
+}
 
 struct LiveReceiver {
   test::TempDir directory;
@@ -116,7 +130,7 @@ struct Attack {
     send(Trust{TrustState::trusted});
     CHECK(expect_message<Trust>(session.channel).state == TrustState::trusted);
     if (!begin) return;
-    send(Begin{id, true, false, 1, 1});
+    send(Begin{id, true, false, 1, 3000});
     expect_message<Ready>(session.channel);
   }
 
@@ -266,11 +280,25 @@ TEST_CASE("bytes received before a reconnect are counted once") {
   CHECK(expect_message<Result>(second.session.channel).status == FileStatus::received);
   send_last_message(second.session.channel, Finish{});
   expect_message<Finished>(second.session.channel);
-  for (int i = 0; i < 100 && target.events.finished == 0; ++i) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
-  CHECK(target.events.finished.load() == 1);
+  wait_until([&] { return target.events.finished == 1; });
   CHECK(target.events.bytes_done.load() == 3 * kBlock.size());
+}
+
+TEST_CASE("the progress does not fall when a connection is replaced") {
+  LiveReceiver target;
+  Attack first(target);
+  first.accepted_offer(1, "f", 3 * kBlock.size());
+  first.send(Start{1, 0});
+  first.send(Data{kBlock});
+  wait_until([&] { return target.events.bytes_shown == kBlock.size(); });
+  first.session.channel.socket().shutdown();
+
+  // The sender is back but has not said yet where it continues.
+  Attack second(target, true, first.id);
+  second.accepted_offer(1, "f", 3 * kBlock.size());
+  const std::uint64_t before = target.events.progress_reports;
+  wait_until([&] { return target.events.progress_reports >= before + 2; });
+  CHECK(target.events.bytes_shown.load() == kBlock.size());
 }
 
 TEST_CASE("an entry that is offered again counts with its latest result") {
