@@ -116,7 +116,9 @@ TEST_CASE("cancellation and shutdown wake a blocked reader") {
 TEST_CASE("writing to a closed peer is an error and not a signal") {
   const Cancel cancel;
   auto [writer, reader] = make_pair(cancel);
-  { const Socket closed = std::move(reader); }
+  {
+    const Socket closed = std::move(reader);
+  }
   const std::vector<std::uint8_t> data(1'000'000);
   CHECK(error_kind([&, w = &writer] { w->write_all(data); }) == ErrorKind::network);
 }
