@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.24)
+project(lft VERSION 0.1.0 DESCRIPTION "Encrypted, resumable file transfer on a local network"
+        LANGUAGES C CXX)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
+if(NOT (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+  message(FATAL_ERROR "lft supports macOS and Linux.")
+endif()
+
+option(LFT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+set(LFT_SANITIZE "" CACHE STRING "Sanitizers to build with, for example address,undefined")
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(cmake/Sodium.cmake)
+find_package(Threads REQUIRED)
+include(GNUInstallDirs)
+
+if(LFT_SANITIZE)
+  add_compile_options(-fsanitize=${LFT_SANITIZE} -fno-omit-frame-pointer
+                      -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=${LFT_SANITIZE})
+endif()
+
+add_library(lft_core STATIC
+  src/base/cancel.cpp
+  src/base/error.cpp
+  src/base/files.cpp
+  src/base/text.cpp)
+target_include_directories(lft_core PUBLIC src)
+target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
+target_compile_definitions(lft_core PRIVATE LFT_VERSION="${PROJECT_VERSION}")
+target_compile_options(lft_core PUBLIC -Wall -Wextra -Wpedantic -Wshadow
+                       $<$<BOOL:${LFT_WARNINGS_AS_ERRORS}>:-Werror>)
