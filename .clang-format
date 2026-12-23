@@ -2,4 +2,4 @@ BasedOnStyle: Google
 ColumnLimit: 100
 DerivePointerAlignment: false
 IncludeBlocks: Preserve
-AllowShortFunctionsOnASingleLine: Inline
+AllowShortFunctionsOnASingleLine: All

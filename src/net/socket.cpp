@@ -221,9 +221,7 @@ bool Socket::readable_now() {
 
 void Socket::shutdown() noexcept { ::shutdown(fd_.get(), SHUT_RDWR); }
 
-UniqueFd Socket::duplicate() const {
-  return UniqueFd(::fcntl(fd_.get(), F_DUPFD_CLOEXEC, 0));
-}
+UniqueFd Socket::duplicate() const { return UniqueFd(::fcntl(fd_.get(), F_DUPFD_CLOEXEC, 0)); }
 
 Listener::Listener(const std::string& bind_address, std::uint16_t port) {
   const bool any = bind_address.empty();
@@ -288,8 +286,10 @@ std::optional<Socket> Listener::accept(std::chrono::milliseconds timeout, const 
       return {};
     case EBADF:
     case EINVAL:
-    case ENOTSOCK: throw_errno(ErrorKind::network, "accept failed");
-    default: return {};  // the client went away before it was accepted
+    case ENOTSOCK:
+      throw_errno(ErrorKind::network, "accept failed");
+    default:
+      return {};  // the client went away before it was accepted
   }
 }
 

@@ -56,9 +56,7 @@ std::pair<Session, Session> connect_pair(Wire& wire, const Identity& client,
   return {std::move(c), other.get()};
 }
 
-std::vector<std::uint8_t> bytes_of(std::string_view text) {
-  return {text.begin(), text.end()};
-}
+std::vector<std::uint8_t> bytes_of(std::string_view text) { return {text.begin(), text.end()}; }
 
 // Forwards one direction, changing a single byte at the given offset.
 void relay(int from, int to, std::optional<std::size_t> flip_at) {

@@ -11,10 +11,12 @@
 
 namespace lft {
 
-// Returns nothing when the file does not exist. Throws for other errors and for files over the limit.
+// Returns nothing when the file does not exist. Throws for other errors and for files over the
+// limit.
 std::optional<std::string> read_small_file(const std::filesystem::path& path, std::size_t limit);
 
-// Replaces the file through a temporary file and a rename, so readers see the old or the new content.
+// Replaces the file through a temporary file and a rename, so readers see the old or the new
+// content.
 void write_file_atomically(const std::filesystem::path& path, std::string_view content,
                            mode_t mode);
 

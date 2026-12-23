@@ -115,9 +115,8 @@ TEST_CASE("paths that lead out of the destination are refused one by one") {
   LiveReceiver target;
   test::write_file(target.directory / "outside", "untouched");
   Attack attack(target);
-  for (const auto& path :
-       {"../outside"s, "/tmp/x"s, "a/../../outside"s, ".."s, ""s, "nul\0byte"s, "C:\\x"s,
-        ".lft-partial/lock"s, ".Lft-Partial/x.part"s, "a//b"s}) {
+  for (const auto& path : {"../outside"s, "/tmp/x"s, "a/../../outside"s, ".."s, ""s, "nul\0byte"s,
+                           "C:\\x"s, ".lft-partial/lock"s, ".Lft-Partial/x.part"s, "a//b"s}) {
     CAPTURE(path);
     CHECK(attack.offer(path).status == FileStatus::failed);
     CHECK(attack.offer(path, EntryKind::directory).status == FileStatus::failed);

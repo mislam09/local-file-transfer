@@ -58,7 +58,7 @@ TEST_CASE("directories are created on the way and keep owner access") {
   const test::TempDir directory;
   const Destination destination(directory.path());
   destination.make_directory("a/b/c", 0500);
-  struct stat info{};
+  struct stat info {};
   REQUIRE(::stat((directory / "a/b/c").c_str(), &info) == 0);
   CHECK((info.st_mode & 0700) == 0700);
   CHECK_NOTHROW(destination.make_directory("a/b/c", 0755));

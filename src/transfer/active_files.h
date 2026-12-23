@@ -17,8 +17,8 @@ class ActiveFiles {
  public:
   class Claim {
    public:
-    Claim(Claim&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)),
-                                    key_(std::move(other.key_)) {}
+    Claim(Claim&& other) noexcept
+        : owner_(std::exchange(other.owner_, nullptr)), key_(std::move(other.key_)) {}
     Claim& operator=(Claim&&) = delete;
     ~Claim();
 

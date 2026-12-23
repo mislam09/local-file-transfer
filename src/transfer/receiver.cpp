@@ -107,13 +107,17 @@ class IncomingSession {
     const Result result{offer.index, status, std::move(reason)};
     if (offer.kind == EntryKind::file) {
       switch (status) {
-        case FileStatus::received: ++transfer_->files_received; break;
+        case FileStatus::received:
+          ++transfer_->files_received;
+          break;
         case FileStatus::unchanged:
           ++transfer_->files_unchanged;
           transfer_->bytes_done += offer.size;
           break;
         case FileStatus::conflict:
-        case FileStatus::failed: ++transfer_->files_refused; break;
+        case FileStatus::failed:
+          ++transfer_->files_refused;
+          break;
       }
     }
     receiver_.events_.file_finished(offer, result);
@@ -194,11 +198,13 @@ class IncomingSession {
 
   std::optional<std::string> conflict(const Destination::Existing& existing) const {
     switch (existing.found) {
-      case Destination::Found::nothing: return {};
+      case Destination::Found::nothing:
+        return {};
       case Destination::Found::alias:
         return "the destination cannot tell this name apart from the existing '" +
                printable(existing.stored_name) + "'";
-      case Destination::Found::other: return "something that is not a regular file has this name";
+      case Destination::Found::other:
+        return "something that is not a regular file has this name";
       case Destination::Found::file:
         if (receiver_.options_.replace_existing) return {};
         return "a different file already exists";
@@ -231,9 +237,9 @@ class IncomingSession {
   }
 
   void open_partial(Incoming& incoming) {
-    incoming.partial = std::make_unique<PartialFile>(
-        receiver_.destination_, partial_key(peer_key_, incoming.offer.path),
-        stamp(incoming.offer), tick());
+    incoming.partial = std::make_unique<PartialFile>(receiver_.destination_,
+                                                     partial_key(peer_key_, incoming.offer.path),
+                                                     stamp(incoming.offer), tick());
   }
 
   void on_compared(const Compared& compared) {
@@ -254,8 +260,7 @@ class IncomingSession {
 
   void on_start(const Start& start) {
     const auto found = incoming_.find(start.index);
-    if (current_ || discarding_ || found == incoming_.end() ||
-        found->second.awaiting_comparison) {
+    if (current_ || discarding_ || found == incoming_.end() || found->second.awaiting_comparison) {
       out_of_order();
     }
     Incoming& incoming = found->second;
@@ -359,12 +364,12 @@ class IncomingSession {
   std::shared_ptr<IncomingTransfer> transfer_;
   std::map<std::uint64_t, Incoming> incoming_;
   std::optional<std::uint64_t> current_;  // the file whose data is arriving
-  bool discarding_ = false;  // the current file failed; its remaining data is ignored
+  bool discarding_ = false;               // the current file failed; its remaining data is ignored
   bool finished_ = false;
 };
 
-// A connection is pending until it belongs to a trusted device or to the one device that the user is
-// being asked about. Pending ones may be evicted to make room.
+// A connection is pending until it belongs to a trusted device or to the one device that the user
+// is being asked about. Pending ones may be evicted to make room.
 class Receiver::Connection {
  public:
   explicit Connection(UniqueFd control) : control_(std::move(control)) {}

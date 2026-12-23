@@ -116,7 +116,7 @@ struct Job {
   TransferId id;
   FileQueue queue;
   RateLimiter limiter;
-  Cancel stop;  // ends all streams
+  Cancel stop;                             // ends all streams
   std::optional<DeviceKey> expected_peer;  // set before the second stream starts
 
   std::uint64_t bytes_total;
@@ -142,10 +142,9 @@ class Stream {
     Socket socket = Socket::connect(job_.options.target, kConnectTimeout, job_.stop);
     Session session = client_handshake(std::move(socket), job_.identity);
     if (job_.expected_peer && session.peer_key != *job_.expected_peer) {
-      throw Error(ErrorKind::untrusted, "expected another device at " +
-                                            job_.options.target.to_string() + ", found '" +
-                                            session.peer_name + "' with ID " +
-                                            format_device_id(session.peer_key));
+      throw Error(ErrorKind::untrusted,
+                  "expected another device at " + job_.options.target.to_string() + ", found '" +
+                      session.peer_name + "' with ID " + format_device_id(session.peer_key));
     }
     peer_ = authorise(session, Role::client, job_.identity, job_.peers, job_.approver,
                       job_.options.target.to_string());
@@ -257,7 +256,7 @@ class Stream {
     // O_NONBLOCK: do not hang if the file was replaced by a FIFO after the scan.
     file.fd = UniqueFd(::open(job_.tree.local_path(entry).c_str(),
                               O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    struct stat info{};
+    struct stat info {};
     if (!file.fd || ::fstat(file.fd.get(), &info) != 0) {
       resolve(index, FileStatus::failed, errno_text(errno));
       return;
@@ -267,12 +266,9 @@ class Stream {
       return;
     }
     file.stamp = {static_cast<std::uint64_t>(info.st_size), modified_ns(info)};
-    const Offer offer{index,
-                      EntryKind::file,
-                      static_cast<std::uint16_t>(info.st_mode & 0777),
-                      file.stamp.size,
-                      file.stamp.modified_ns,
-                      entry.remote};
+    const Offer offer{
+        index,           EntryKind::file,        static_cast<std::uint16_t>(info.st_mode & 0777),
+        file.stamp.size, file.stamp.modified_ns, entry.remote};
     offered_bytes_ += file.stamp.size;
     in_flight_.emplace(index, std::move(file));
     send_message(channel(), offer);
@@ -360,7 +356,7 @@ class Stream {
         }
       }
     }
-    struct stat info{};
+    struct stat info {};
     if (::fstat(file.fd.get(), &info) != 0 ||
         SourceStamp{static_cast<std::uint64_t>(info.st_size), modified_ns(info)} != file.stamp) {
       abort_changed(decision.index);

@@ -10,9 +10,7 @@ void initialise_crypto() {
 
 Hasher::Hasher() { crypto_generichash_init(&state_, nullptr, 0, std::tuple_size_v<Digest>); }
 
-void Hasher::update(Bytes data) {
-  crypto_generichash_update(&state_, data.data(), data.size());
-}
+void Hasher::update(Bytes data) { crypto_generichash_update(&state_, data.data(), data.size()); }
 
 Digest Hasher::digest() const {
   crypto_generichash_state copy = state_;

@@ -19,7 +19,7 @@ class Scanner {
   void add_item(const std::filesystem::path& item) {
     std::error_code error;
     const std::filesystem::path local = std::filesystem::canonical(item, error);
-    struct stat info{};
+    struct stat info {};
     if (error || ::stat(local.c_str(), &info) != 0) {
       throw Error(ErrorKind::usage, "cannot read '" + printable(item.string()) +
                                         "': " + (error ? error.message() : errno_text(errno)));
@@ -83,7 +83,7 @@ class Scanner {
         tree_.skipped.push_back({child, "partial transfers of a receiver"});
         continue;
       }
-      struct stat info{};
+      struct stat info {};
       const std::filesystem::path path = local / name;
       if (::lstat(path.c_str(), &info) != 0) {
         tree_.unreadable.push_back({child, errno_text(errno)});

@@ -55,9 +55,7 @@ TEST_CASE("items on the command line") {
   CHECK(test::read_file(tree.local_path(tree.files[0])) == "ax");
   CHECK(test::read_file(tree.local_path(tree.files[1])) == "ax");
 
-  auto kind = [](std::vector<stdfs::path> items) {
-    return test::error_kind([&] { scan(items); });
-  };
+  auto kind = [](std::vector<stdfs::path> items) { return test::error_kind([&] { scan(items); }); };
   CHECK(kind({directory / "a/x", directory / "b/x"}) == ErrorKind::usage);
   CHECK(kind({directory / "missing"}) == ErrorKind::usage);
   CHECK(kind({"/"}) == ErrorKind::usage);

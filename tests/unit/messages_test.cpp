@@ -124,9 +124,15 @@ TEST_CASE("damaged messages are either rejected or decode to a canonical message
     auto record = encoded(messages[random() % messages.size()]);
     for (unsigned edits = 1 + random() % 4; edits > 0; --edits) {
       switch (random() % 3) {
-        case 0: record[random() % record.size()] = static_cast<std::uint8_t>(random()); break;
-        case 1: record.resize(1 + random() % record.size()); break;
-        case 2: record.push_back(static_cast<std::uint8_t>(random())); break;
+        case 0:
+          record[random() % record.size()] = static_cast<std::uint8_t>(random());
+          break;
+        case 1:
+          record.resize(1 + random() % record.size());
+          break;
+        case 2:
+          record.push_back(static_cast<std::uint8_t>(random()));
+          break;
       }
     }
     try {

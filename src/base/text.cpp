@@ -40,9 +40,9 @@ CodePoint decode_utf8(std::string_view text) {
 
 bool is_unsafe_to_print(char32_t c) {
   return c < 0x20 || (c >= 0x7F && c < 0xA0) ||  // C0, DEL and C1 controls
-         c == 0x200E || c == 0x200F ||            // directional marks
-         (c >= 0x2028 && c <= 0x202E) ||          // line separators and bidi overrides
-         (c >= 0x2066 && c <= 0x2069);            // bidi isolates
+         c == 0x200E || c == 0x200F ||           // directional marks
+         (c >= 0x2028 && c <= 0x202E) ||         // line separators and bidi overrides
+         (c >= 0x2066 && c <= 0x2069);           // bidi isolates
 }
 
 void append_hex_escape(std::string& out, unsigned char byte) {
@@ -115,8 +115,8 @@ std::string format_duration(std::chrono::seconds duration) {
   const long long total = duration.count();
   std::array<char, 48> buffer{};
   if (total >= 3600) {
-    std::snprintf(buffer.data(), buffer.size(), "%lld:%02lld:%02lld", total / 3600,
-                  total / 60 % 60, total % 60);
+    std::snprintf(buffer.data(), buffer.size(), "%lld:%02lld:%02lld", total / 3600, total / 60 % 60,
+                  total % 60);
   } else {
     std::snprintf(buffer.data(), buffer.size(), "%lld:%02lld", total / 60, total % 60);
   }
@@ -140,12 +140,19 @@ std::optional<std::uint64_t> parse_size(std::string_view text) {
   if (!text.empty()) {
     switch (text.back()) {
       case 'k':
-      case 'K': scale = 1e3; break;
+      case 'K':
+        scale = 1e3;
+        break;
       case 'm':
-      case 'M': scale = 1e6; break;
+      case 'M':
+        scale = 1e6;
+        break;
       case 'g':
-      case 'G': scale = 1e9; break;
-      default: break;
+      case 'G':
+        scale = 1e9;
+        break;
+      default:
+        break;
     }
     if (scale != 1) text.remove_suffix(1);
   }

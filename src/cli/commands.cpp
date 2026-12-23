@@ -21,7 +21,8 @@
 namespace lft {
 namespace {
 
-constexpr const char* kOverview = R"(lft sends files and directories directly to another computer on the local network.
+constexpr const char* kOverview =
+    R"(lft sends files and directories directly to another computer on the local network.
 
 Usage:
   lft receive [DIR]             wait for files and store them in DIR
@@ -210,8 +211,8 @@ int send(std::span<char* const> words, const Cancel& cancel) {
   std::string address = *target;
   if (const auto peer = peers.find(*target)) {
     if (peer->address.empty()) {
-      throw Error(ErrorKind::usage, "no address is known for '" + peer->name +
-                                        "' yet. Send to its address once.");
+      throw Error(ErrorKind::usage,
+                  "no address is known for '" + peer->name + "' yet. Send to its address once.");
     }
     options.expected_peer = peer->key;
     address = peer->address;
@@ -228,8 +229,7 @@ int send(std::span<char* const> words, const Cancel& cancel) {
   Console console(output_mode(arguments), arguments.has("--verbose"));
   ConsoleApprover approver(console, true, cancel);
   SendReporter reporter(console);
-  const SendSummary summary =
-      send_tree(tree, options, identity, peers, approver, reporter, cancel);
+  const SendSummary summary = send_tree(tree, options, identity, peers, approver, reporter, cancel);
   reporter.finished(tree, summary);
   return summary.problems.empty() ? kExitSuccess : kExitIncomplete;
 }
@@ -283,8 +283,8 @@ int manage_peers(std::span<char* const> words, const Cancel&) {
     const auto by_name = peers.find(std::string_view(words_given[1]));
     const auto key = by_name ? std::optional(by_name->key) : parse_device_id(words_given[1]);
     if (!key || !peers.remove(*key)) {
-      throw Error(ErrorKind::usage, "no trusted device is called '" + printable(words_given[1]) +
-                                        "'");
+      throw Error(ErrorKind::usage,
+                  "no trusted device is called '" + printable(words_given[1]) + "'");
     }
     std::printf("Removed '%s'.\n", printable(words_given[1]).c_str());
     return kExitSuccess;
@@ -319,12 +319,17 @@ constexpr auto kCommands = std::to_array<Command>({{"receive", kReceiveHelp, rec
 
 int exit_code(ErrorKind kind) {
   switch (kind) {
-    case ErrorKind::usage: return kExitUsage;
-    case ErrorKind::io: return kExitLocalError;
+    case ErrorKind::usage:
+      return kExitUsage;
+    case ErrorKind::io:
+      return kExitLocalError;
     case ErrorKind::network:
-    case ErrorKind::protocol: return kExitConnection;
-    case ErrorKind::untrusted: return kExitUntrusted;
-    case ErrorKind::cancelled: return kExitCancelled;
+    case ErrorKind::protocol:
+      return kExitConnection;
+    case ErrorKind::untrusted:
+      return kExitUntrusted;
+    case ErrorKind::cancelled:
+      return kExitCancelled;
   }
   return kExitLocalError;
 }

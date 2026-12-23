@@ -49,7 +49,8 @@ class SecureChannel {
   std::vector<std::uint8_t> plaintext_;
 };
 
-// Decodes and checks a record's length field. Throws Error{protocol} for lengths outside the limits.
+// Decodes and checks a record's length field. Throws Error{protocol} for lengths outside the
+// limits.
 std::size_t parse_record_length(std::span<const std::uint8_t, 4> field);
 
 }  // namespace lft

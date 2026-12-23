@@ -222,10 +222,14 @@ Message decode(Bytes record) {
 
 const char* to_string(FileStatus status) {
   switch (status) {
-    case FileStatus::received: return "received";
-    case FileStatus::unchanged: return "unchanged";
-    case FileStatus::conflict: return "conflict";
-    case FileStatus::failed: return "failed";
+    case FileStatus::received:
+      return "received";
+    case FileStatus::unchanged:
+      return "unchanged";
+    case FileStatus::conflict:
+      return "conflict";
+    case FileStatus::failed:
+      return "failed";
   }
   return "unknown";
 }

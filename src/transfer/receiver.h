@@ -40,8 +40,8 @@ struct IncomingTransfer {
   std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
   std::atomic<std::uint64_t> files_received = 0;
   std::atomic<std::uint64_t> files_unchanged = 0;
-  std::atomic<std::uint64_t> files_refused = 0;     // conflicts and failures
-  std::atomic<std::uint64_t> bytes_done = 0;        // includes data that did not need sending
+  std::atomic<std::uint64_t> files_refused = 0;      // conflicts and failures
+  std::atomic<std::uint64_t> bytes_done = 0;         // includes data that did not need sending
   std::atomic<std::uint64_t> bytes_transferred = 0;  // file contents that crossed the network
   std::atomic<int> connections = 0;
 };

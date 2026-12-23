@@ -16,8 +16,7 @@ Digest commit_to_nonce(const Digest& transcript, const PairingNonce& client_nonc
 
 std::string pairing_code(const Digest& transcript, const PairingNonce& client_nonce,
                          const PairingNonce& server_nonce) {
-  const Digest digest =
-      hash_parts("lft v1 pairing code", {transcript, client_nonce, server_nonce});
+  const Digest digest = hash_parts("lft v1 pairing code", {transcript, client_nonce, server_nonce});
   std::uint64_t value = 0;
   for (std::size_t i = 0; i < sizeof value; ++i) value = value << 8 | digest[i];
   const auto code = static_cast<unsigned>(value % 1'000'000);

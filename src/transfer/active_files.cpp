@@ -5,9 +5,9 @@ namespace lft {
 std::optional<ActiveFiles::Claim> ActiveFiles::claim(const std::string& key,
                                                      const TransferId& transfer, Socket& socket) {
   std::unique_lock lock(mutex_);
-  if (const auto holder = holders_.find(key);
-      holder != holders_.end() && holder->second.transfer == transfer &&
-      holder->second.socket != &socket) {
+  if (const auto holder = holders_.find(key); holder != holders_.end() &&
+                                              holder->second.transfer == transfer &&
+                                              holder->second.socket != &socket) {
     holder->second.socket->shutdown();
   }
   if (!released_.wait_for(lock, kPatience, [&] { return !holders_.contains(key); })) return {};

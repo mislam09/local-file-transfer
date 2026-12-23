@@ -11,7 +11,8 @@ namespace lft {
 
 inline constexpr std::size_t kMaxDeviceName = 64;
 
-// The device's Ed25519 public key. It is short enough to show in full, so it is its own fingerprint.
+// The device's Ed25519 public key. It is short enough to show in full, so it is its own
+// fingerprint.
 using DeviceKey = std::array<std::uint8_t, crypto_sign_PUBLICKEYBYTES>;
 using Signature = std::array<std::uint8_t, crypto_sign_BYTES>;
 

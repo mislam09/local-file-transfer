@@ -34,8 +34,8 @@ std::vector<Peer> PeerStore::list() const {
       throw Error(ErrorKind::io, file().string() + " is damaged");
     }
     const std::string_view address = line.substr(first + 1, second - first - 1);
-    peers.push_back({*key, std::string(line.substr(second + 1)),
-                     address == "-" ? "" : std::string(address)});
+    peers.push_back(
+        {*key, std::string(line.substr(second + 1)), address == "-" ? "" : std::string(address)});
   }
   return peers;
 }

@@ -174,8 +174,8 @@ Session server_handshake(Socket socket, const Identity& identity) {
   const Bytes client_message = channel.receive();
   PeerIdentity client = parse_identity_message(client_message);
   check_signature(client, client_statement(hellos, client.key));
-  const auto server_message = make_identity_message(
-      identity, server_statement(hellos, client.key, identity.key()));
+  const auto server_message =
+      make_identity_message(identity, server_statement(hellos, client.key, identity.key()));
   channel.send(server_message);
 
   const Digest transcript =

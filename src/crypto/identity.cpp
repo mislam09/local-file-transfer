@@ -94,11 +94,10 @@ Identity Identity::load_or_create(const std::filesystem::path& directory) {
 
   Secret<crypto_sign_SEEDBYTES> seed;
   if (auto content = read_small_file(path, 256)) {
-    struct stat info{};
+    struct stat info {};
     if (::stat(path.c_str(), &info) == 0 && (info.st_mode & 077) != 0) {
-      throw Error(ErrorKind::io, path.string() +
-                                     " can be read by other users. Run: chmod 600 " +
-                                     path.string());
+      throw Error(ErrorKind::io,
+                  path.string() + " can be read by other users. Run: chmod 600 " + path.string());
     }
     std::size_t length = 0;
     const char* end = nullptr;

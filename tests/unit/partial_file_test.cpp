@@ -58,9 +58,8 @@ struct Crashed {
 TEST_CASE("a killed receiver resumes from the last checkpoint") {
   const auto content = make_content(3 * kStep + 1000);
   const SourceStamp stamp{content.size(), 42};
-  for (const std::size_t received :
-       {std::size_t{100}, std::size_t{kStep - 1}, std::size_t{kStep}, std::size_t{2 * kStep + 5},
-        content.size()}) {
+  for (const std::size_t received : {std::size_t{100}, std::size_t{kStep - 1}, std::size_t{kStep},
+                                     std::size_t{2 * kStep + 5}, content.size()}) {
     CAPTURE(received);
     const Crashed crashed(content, received, stamp);
     const Destination destination(crashed.directory.path());
@@ -173,7 +172,7 @@ TEST_CASE("publishing applies the metadata") {
   const auto location = destination.locate("hello.sh");
   REQUIRE(destination.publish(file.data_name(), location, false) == 0);
   file.mark_published();
-  struct stat info{};
+  struct stat info {};
   REQUIRE(::stat((directory / "hello.sh").c_str(), &info) == 0);
   CHECK((info.st_mode & 07777) == (0751 & ~destination.umask_bits()));
   CHECK(modified_ns(info) == before_1970);

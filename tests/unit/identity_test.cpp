@@ -34,7 +34,7 @@ TEST_CASE("the identity is created once and then reused") {
   const DeviceKey key = Identity::load_or_create(config).key();
   CHECK(Identity::load_or_create(config).key() == key);
 
-  struct stat info{};
+  struct stat info {};
   REQUIRE(::stat((config / "secret-key").c_str(), &info) == 0);
   CHECK((info.st_mode & 0777) == 0600);
 

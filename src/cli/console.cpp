@@ -31,8 +31,9 @@ std::string rate_text(double bytes_per_second) {
 
 std::string progress_text(std::uint64_t done, std::uint64_t total, double rate) {
   const unsigned percent =
-      total == 0 ? 100
-                 : static_cast<unsigned>(static_cast<double>(done) / static_cast<double>(total) * 100);
+      total == 0
+          ? 100
+          : static_cast<unsigned>(static_cast<double>(done) / static_cast<double>(total) * 100);
   char prefix[8];
   std::snprintf(prefix, sizeof prefix, "%3u%%", std::min(percent, 100u));
   std::string line = std::string(prefix) + "  " + format_size(done) + " of " + format_size(total) +
@@ -160,8 +161,7 @@ bool ConsoleApprover::approve(const PairingRequest& request) {
   console_.message("\nFirst contact with '" + request.peer_name + "' at " + request.address);
   if (!request.warning.empty()) console_.message("  Warning  " + request.warning);
   console_.message("  ID       " + format_device_id(request.peer_key) + "\n  Code     " +
-                   request.code +
-                   "\nTrust this device only if it shows the same code right now.");
+                   request.code + "\nTrust this device only if it shows the same code right now.");
   // Keys pressed before the question is visible are not an answer to it.
   ::tcflush(STDIN_FILENO, TCIFLUSH);
   std::fputs("Do the codes match? [y/N] ", stdout);
@@ -170,8 +170,8 @@ bool ConsoleApprover::approve(const PairingRequest& request) {
   std::string answer;
   const auto deadline = std::chrono::steady_clock::now() + kApprovalTimeout;
   while (!answer.ends_with('\n') && answer.size() < 64) {
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(
-        deadline - std::chrono::steady_clock::now());
+    const auto left =
+        std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
     std::array<pollfd, 2> fds = {pollfd{STDIN_FILENO, POLLIN, 0}, pollfd{cancel_.fd(), POLLIN, 0}};
     if (left.count() <= 0 || cancel_.requested()) break;
     if (::poll(fds.data(), fds.size(), static_cast<int>(left.count())) <= 0) continue;
@@ -191,9 +191,8 @@ void ConsoleApprover::show_code(const PairingRequest& request) {
 
 void SendReporter::connected(const Peer& peer, const std::string& address) {
   console_.message("Sending to '" + peer.name + "' at " + address);
-  console_.event("connected", {{"peer", peer.name},
-                               {"id", format_device_id(peer.key)},
-                               {"address", address}});
+  console_.event("connected",
+                 {{"peer", peer.name}, {"id", format_device_id(peer.key)}, {"address", address}});
 }
 
 void SendReporter::reconnecting(const std::string& reason) {
@@ -210,17 +209,15 @@ void SendReporter::file_finished(const FileOutcome& outcome, std::uint64_t size)
   } else if (console_.verbose()) {
     console_.message(status + "  " + printable(outcome.path));
   }
-  console_.event("file", {{"path", outcome.path},
-                          {"status", status},
-                          {"size", size},
-                          {"reason", outcome.reason}});
+  console_.event(
+      "file",
+      {{"path", outcome.path}, {"status", status}, {"size", size}, {"reason", outcome.reason}});
 }
 
 void SendReporter::progress(const SendProgress& p) {
   const double rate = rate_.update(p.bytes_transferred);
   const std::string line = progress_text(p.bytes_done, p.bytes_total, rate) + "  " +
-                           std::to_string(p.files_done) + " of " +
-                           count_of(p.files_total, "file");
+                           std::to_string(p.files_done) + " of " + count_of(p.files_total, "file");
   console_.status(line);
   const auto now = std::chrono::steady_clock::now();
   if (console_.mode() == OutputMode::json) {
@@ -247,8 +244,8 @@ void SendReporter::finished(const SourceTree& tree, const SendSummary& summary) 
   }
   if (conflicts > 0) line += ", " + count_of(conflicts, "conflict");
   if (failed > 0) line += ", " + std::to_string(failed) + " failed";
-  line += ". " + volume_text(summary.bytes_total, summary.bytes_transferred,
-                             summary.elapsed.count());
+  line +=
+      ". " + volume_text(summary.bytes_total, summary.bytes_transferred, summary.elapsed.count());
   console_.message(line);
   for (const SkippedEntry& entry : tree.skipped) {
     if (console_.verbose()) {
@@ -280,8 +277,7 @@ void ReceiveReporter::listening(std::uint16_t port, const PartialSummary& resuma
                      format_size(resumable.bytes) + ") can be resumed by sending again.");
   }
   for (const std::string& address : addresses) {
-    const std::string target =
-        port == kDefaultPort ? address : Endpoint{address, port}.to_string();
+    const std::string target = port == kDefaultPort ? address : Endpoint{address, port}.to_string();
     console_.message("  lft send FILE --to " + target);
   }
   if (console_.mode() == OutputMode::terminal) console_.message("Press Ctrl-C to stop.");
@@ -347,8 +343,7 @@ void ReceiveReporter::connection_failed(const std::string& peer, const std::stri
   console_.event("connection_failed", {{"peer", peer}, {"reason", reason}});
 }
 
-void ReceiveReporter::progress(
-    const std::vector<std::shared_ptr<const IncomingTransfer>>& active) {
+void ReceiveReporter::progress(const std::vector<std::shared_ptr<const IncomingTransfer>>& active) {
   if (active.empty()) {
     console_.status("");
     return;

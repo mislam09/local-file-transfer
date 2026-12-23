@@ -111,9 +111,9 @@ struct KeepAlive {};
 struct Finish {};
 struct Finished {};
 
-using Message = std::variant<Trust, PairCommit, PairNonce, PairAnswer, Begin, Ready, Offer,
-                             Decision, Compared, Start, Data, End, Abort, Result, KeepAlive, Finish,
-                             Finished>;
+using Message =
+    std::variant<Trust, PairCommit, PairNonce, PairAnswer, Begin, Ready, Offer, Decision, Compared,
+                 Start, Data, End, Abort, Result, KeepAlive, Finish, Finished>;
 
 // Appends the encoded message. Text that is over its limit is cut (reasons) or rejected (paths).
 void encode(const Message& message, std::vector<std::uint8_t>& out);

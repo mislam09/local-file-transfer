@@ -9,10 +9,11 @@ TEST_CASE("printable text cannot control the terminal") {
   CHECK(printable("r\xC3\xA9sum\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC") ==
         "r\xC3\xA9sum\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC");
   CHECK(printable("a\x1b[2Jb\n") == "a\\x1b[2Jb\\x0a");
-  CHECK(printable("\xC2\x9B" "31m") == "\\xc2\\x9b31m");              // C1 control sequence introducer
+  CHECK(printable("\xC2\x9B"
+                  "31m") == "\\xc2\\x9b31m");  // C1 control sequence introducer
   CHECK(printable("exe.\xE2\x80\xAEgpj") == "exe.\\xe2\\x80\\xaegpj");  // right-to-left override
-  CHECK(printable("\xFF\xC3") == "\\xff\\xc3");                        // invalid and cut-off UTF-8
-  CHECK(printable("\xC0\xAF") == "\\xc0\\xaf");                        // overlong slash
+  CHECK(printable("\xFF\xC3") == "\\xff\\xc3");                         // invalid and cut-off UTF-8
+  CHECK(printable("\xC0\xAF") == "\\xc0\\xaf");                         // overlong slash
 }
 
 TEST_CASE("JSON strings stay valid for any input") {
