@@ -182,7 +182,7 @@ be slow on poor Wi-Fi. No measurements between two physical computers have been 
 ## Tests
 
 ```
-cmake -B build -G Ninja
+cmake -B build -G Ninja -DLFT_BUILD_TESTS=ON
 cmake --build build
 ctest --test-dir build --output-on-failure -j 4
 ```
