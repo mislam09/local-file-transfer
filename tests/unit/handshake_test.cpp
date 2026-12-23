@@ -2,6 +2,8 @@
 
 #include <sys/socket.h>
 
+#include <cstring>
+#include <functional>
 #include <future>
 #include <optional>
 #include <thread>
@@ -150,6 +152,104 @@ TEST_CASE("changing any byte of the handshake makes it fail") {
       REQUIRE_FALSE(agreed);
     }
   }
+}
+
+namespace {
+
+using Statement = std::function<Digest(const Digest& hellos, const DeviceKey& peer)>;
+
+// The other end of a handshake, written after docs/protocol.md and not with src/crypto/handshake.
+// It can present any device key together with any signature, which an Identity cannot.
+void present(Socket socket, bool as_client, const DeviceKey& claimed, const Identity& signer,
+             const Statement& statement) {
+  using Bytes32 = std::array<std::uint8_t, 32>;
+  Bytes32 public_key;
+  Bytes32 secret_key;
+  crypto_kx_keypair(public_key.data(), secret_key.data());
+  std::vector<std::uint8_t> hello = {'L', 'F', 'T', 'P', 0, 1};
+  hello.insert(hello.end(), public_key.begin(), public_key.end());
+  std::vector<std::uint8_t> peer_hello(hello.size());
+  socket.write_all(hello);
+  socket.read_exact(peer_hello);
+
+  Bytes32 receive;
+  Bytes32 send;
+  const auto derive = as_client ? crypto_kx_client_session_keys : crypto_kx_server_session_keys;
+  REQUIRE(derive(receive.data(), send.data(), public_key.data(), secret_key.data(),
+                 peer_hello.data() + 6) == 0);
+  const Digest hellos = hash_parts("lft v1 hellos", {as_client ? hello : peer_hello,
+                                                     as_client ? peer_hello : hello});
+  ChannelKey send_key;
+  ChannelKey receive_key;
+  const std::string up = "lft v1 handshake client to server";
+  const std::string down = "lft v1 handshake server to client";
+  hash_parts({send_key.data(), send_key.size()}, as_client ? up : down, {hellos}, send);
+  hash_parts({receive_key.data(), receive_key.size()}, as_client ? down : up, {hellos}, receive);
+  SecureChannel channel(std::move(socket), send_key, receive_key);
+
+  DeviceKey peer{};
+  if (!as_client) std::memcpy(peer.data(), channel.receive().data(), peer.size());
+  const Signature signature = signer.sign(statement(hellos, peer));
+  std::vector<std::uint8_t> message(claimed.begin(), claimed.end());
+  message.insert(message.end(), signature.begin(), signature.end());
+  message.insert(message.end(), {'e', 'v', 'e'});
+  channel.send(message);
+  if (as_client) channel.receive();
+}
+
+}  // namespace
+
+TEST_CASE("nobody can present the key of another device") {
+  const Identity alice = Identity::generate("alice");
+  const Identity bob = Identity::generate("bob");
+  const Identity eve = Identity::generate("eve");
+
+  // Alice's side of a handshake with someone who claims Bob's key.
+  auto meet = [&](bool as_client, const Identity& signer, const Statement& statement) {
+    Wire wire;
+    std::thread other([&] {
+      try {
+        present(wire.server_socket(), as_client, bob.key(), signer, statement);
+      } catch (const Error&) {
+        // Alice hung up.
+      }
+    });
+    Outcome outcome = attempt([&] {
+      return as_client ? server_handshake(wire.client_socket(), alice)
+                       : client_handshake(wire.client_socket(), alice);
+    });
+    other.join();
+    if (const auto* session = std::get_if<Session>(&outcome)) {
+      CHECK(session->peer_key == bob.key());
+      return true;
+    }
+    CHECK(std::get<ErrorKind>(outcome) == ErrorKind::untrusted);
+    return false;
+  };
+  const Statement client = [&](const Digest& hellos, const DeviceKey&) {
+    return hash_parts("lft v1 client identity", {hellos, bob.key()});
+  };
+  const Statement server = [&](const Digest& hellos, const DeviceKey& peer) {
+    return hash_parts("lft v1 server identity", {hellos, peer, bob.key()});
+  };
+  CHECK(meet(true, bob, client));
+  CHECK(meet(false, bob, server));
+
+  CHECK_FALSE(meet(true, eve, client));
+  CHECK_FALSE(meet(false, eve, server));
+  // Bob's own signature is of no use when he made it in another role, for another device or on
+  // another connection.
+  CHECK_FALSE(meet(true, bob, server));
+  CHECK_FALSE(meet(false, bob, client));
+  CHECK_FALSE(meet(false, bob, [&](const Digest& hellos, const DeviceKey&) {
+    return server(hellos, eve.key());
+  }));
+  CHECK_FALSE(meet(true, bob, [&](const Digest&, const DeviceKey& peer) {
+    return client(Digest{}, peer);
+  }));
+  CHECK_FALSE(meet(false, bob, [&](const Digest&, const DeviceKey& peer) {
+    return server(Digest{}, peer);
+  }));
 }
 
 TEST_CASE("other programs and other versions are told apart") {
