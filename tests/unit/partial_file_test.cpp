@@ -47,7 +47,8 @@ struct Crashed {
           const SourceStamp& stamp) {
     const test::TempDir live;
     const Destination destination(live.path());
-    PartialFile file(destination, "k", stamp, kNoTick);
+    HashThread hash_thread;
+    PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
     append_range(file, content, 0, received);
     stdfs::copy(live / ".lft-partial", directory / ".lft-partial");
   }
@@ -63,7 +64,8 @@ TEST_CASE("a killed receiver resumes from the last checkpoint") {
     CAPTURE(received);
     const Crashed crashed(content, received, stamp);
     const Destination destination(crashed.directory.path());
-    PartialFile file(destination, "k", stamp, kNoTick);
+    HashThread hash_thread;
+    PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
     CHECK(file.length() == received / kStep * kStep);
     CHECK(file.digest() == digest_of(Bytes(content).first(file.length())));
     append_range(file, content, file.length(), content.size());
@@ -76,12 +78,13 @@ TEST_CASE("an orderly stop loses nothing") {
   const SourceStamp stamp{content.size() + 5, 1};
   const test::TempDir directory;
   const Destination destination(directory.path());
+  HashThread hash_thread;
   {
-    PartialFile file(destination, "k", stamp, kNoTick);
+    PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
     append_range(file, content, 0, content.size());
   }
   CHECK(PartialFile::can_resume(destination, "k"));
-  const PartialFile file(destination, "k", stamp, kNoTick);
+  const PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
   CHECK(file.length() == content.size());
 }
 
@@ -91,7 +94,8 @@ TEST_CASE("data that changed on disk is not trusted") {
   Crashed crashed(content, content.size(), stamp);
   auto resumed_length = [&] {
     const Destination destination(crashed.directory.path());
-    return PartialFile(destination, "k", stamp, kNoTick).length();
+    HashThread hash_thread;
+    return PartialFile(destination, hash_thread, "k", stamp, kNoTick).length();
   };
   SUBCASE("one flipped bit") {
     std::string data = test::read_file(crashed.data());
@@ -129,7 +133,8 @@ TEST_CASE("a torn journal only costs the torn part") {
     const test::TempDir copy;
     stdfs::copy(crashed.directory / ".lft-partial", copy / ".lft-partial");
     const Destination destination(copy.path());
-    const PartialFile file(destination, "k", stamp, kNoTick);
+    HashThread hash_thread;
+    const PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
     const std::size_t records = length < kHeader ? 0 : (length - kHeader) / kRecord;
     CHECK(file.length() == records * kStep);
   }
@@ -139,12 +144,13 @@ TEST_CASE("data from another version of the source is dropped") {
   const auto content = make_content(2 * kStep);
   const Crashed crashed(content, content.size(), {content.size(), 42});
   const Destination destination(crashed.directory.path());
+  HashThread hash_thread;
   SUBCASE("other size") {
-    const PartialFile file(destination, "k", {content.size() + 1, 42}, kNoTick);
+    const PartialFile file(destination, hash_thread, "k", {content.size() + 1, 42}, kNoTick);
     CHECK(file.length() == 0);
   }
   SUBCASE("other time") {
-    const PartialFile file(destination, "k", {content.size(), 43}, kNoTick);
+    const PartialFile file(destination, hash_thread, "k", {content.size(), 43}, kNoTick);
     CHECK(file.length() == 0);
   }
   CHECK_FALSE(PartialFile::can_resume(destination, "k"));
@@ -158,15 +164,17 @@ TEST_CASE("checkpoints from another journal are not accepted") {
   test::write_file(one.journal(), test::read_file(one.journal()).substr(0, 32) +
                                       test::read_file(two.journal()).substr(32));
   const Destination destination(one.directory.path());
-  const PartialFile file(destination, "k", {content.size(), 1}, kNoTick);
+  HashThread hash_thread;
+  const PartialFile file(destination, hash_thread, "k", {content.size(), 1}, kNoTick);
   CHECK(file.length() == 0);
 }
 
 TEST_CASE("publishing applies the metadata") {
   const test::TempDir directory;
   const Destination destination(directory.path());
+  HashThread hash_thread;
   const std::int64_t before_1970 = -1'500'000'000;
-  PartialFile file(destination, "k", {5, before_1970}, kNoTick);
+  PartialFile file(destination, hash_thread, "k", {5, before_1970}, kNoTick);
   file.append(as_bytes("hello"));
   file.seal(0751);
   const auto location = destination.locate("hello.sh");
@@ -185,7 +193,8 @@ TEST_CASE("a sealed read-only file can be reopened after a crash") {
   const Crashed crashed(content, content.size(), stamp);
   ::chmod(crashed.data().c_str(), 0400);
   const Destination destination(crashed.directory.path());
-  const PartialFile file(destination, "k", stamp, kNoTick);
+  HashThread hash_thread;
+  const PartialFile file(destination, hash_thread, "k", stamp, kNoTick);
   CHECK(file.length() == content.size());
 }
 

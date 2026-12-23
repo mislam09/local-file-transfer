@@ -14,6 +14,7 @@
 
 #include "base/error.h"
 #include "base/text.h"
+#include "crypto/hash_thread.h"
 #include "fs/hash_file.h"
 #include "fs/partial_file.h"
 #include "transfer/heartbeat.h"
@@ -318,12 +319,13 @@ class Stream {
     }
     InFlight& file = found->second;
     std::uint64_t position = decision.offset;
-    Hasher hasher;
+    hash_thread_.wait();
+    hasher_ = Hasher();
     if (position > 0) {
-      const bool complete = hash_file(file.fd.get(), 0, position, hasher, tick());
-      if (!complete || hasher.digest() != decision.digest) {
+      const bool complete = hash_file(file.fd.get(), 0, position, hasher_, tick());
+      if (!complete || hasher_.digest() != decision.digest) {
         // The source has the same size and time but other contents. Start over.
-        hasher = Hasher();
+        hasher_ = Hasher();
         position = 0;
       }
     }
@@ -341,7 +343,7 @@ class Stream {
         return;
       }
       const Bytes block = Bytes(buffer_).first(1 + length);
-      hasher.update(block.subspan(1));
+      hash_thread_.update(hasher_, block.subspan(1));
       job_.limiter.wait(length, job_.stop);
       channel().send(block);
       position += length;
@@ -362,7 +364,8 @@ class Stream {
       abort_changed(decision.index);
       return;
     }
-    send_message(channel(), End{hasher.digest()});
+    hash_thread_.wait();
+    send_message(channel(), End{hasher_.digest()});
   }
 
   // Returns less than asked for when the file got shorter or cannot be read any more.
@@ -439,6 +442,8 @@ class Stream {
   std::map<std::uint64_t, std::uint64_t> furthest_;
   Socket::Clock::time_point last_progress_;
   std::vector<std::uint8_t> buffer_;  // one Data record: type byte, then file contents
+  Hasher hasher_;                     // of the file being sent; may be in use by hash_thread_
+  HashThread hash_thread_;
 };
 
 }  // namespace

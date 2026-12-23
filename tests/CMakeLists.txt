@@ -11,6 +11,7 @@ add_executable(lft_unit_tests
   unit/arguments_test.cpp
   unit/destination_test.cpp
   unit/handshake_test.cpp
+  unit/hash_thread_test.cpp
   unit/hostile_receiver_test.cpp
   unit/hostile_sender_test.cpp
   unit/identity_test.cpp

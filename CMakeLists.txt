@@ -40,6 +40,7 @@ add_library(lft_core STATIC
   src/cli/console.cpp
   src/crypto/channel.cpp
   src/crypto/handshake.cpp
+  src/crypto/hash_thread.cpp
   src/crypto/identity.cpp
   src/crypto/pairing.cpp
   src/crypto/peers.cpp

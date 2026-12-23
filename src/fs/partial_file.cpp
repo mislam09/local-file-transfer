@@ -100,9 +100,9 @@ bool PartialFile::can_resume(const Destination& destination, const std::string& 
                      AT_SYMLINK_NOFOLLOW) == 0;
 }
 
-PartialFile::PartialFile(const Destination& destination, std::string key, const SourceStamp& stamp,
-                         const std::function<void()>& tick)
-    : destination_(destination), key_(std::move(key)), stamp_(stamp) {
+PartialFile::PartialFile(const Destination& destination, HashThread& hash_thread, std::string key,
+                         const SourceStamp& stamp, const std::function<void()>& tick)
+    : destination_(destination), hash_thread_(hash_thread), key_(std::move(key)), stamp_(stamp) {
   data_ = open_state_file(destination_.state_fd(), data_name(), O_CREAT);
   if (!data_) throw_errno(ErrorKind::io, "cannot create a partial file");
   journal_ = open_state_file(destination_.state_fd(), journal_name(), 0);
@@ -111,6 +111,7 @@ PartialFile::PartialFile(const Destination& destination, std::string key, const 
 }
 
 PartialFile::~PartialFile() {
+  hash_thread_.wait();
   if (finished_) return;
   if (length_ < kCheckpointInterval) {
     discard();
@@ -150,9 +151,14 @@ void PartialFile::resume(const std::function<void()>& tick) {
   truncate_to(journal_.get(), journal_length_);
 }
 
+Digest PartialFile::digest() {
+  hash_thread_.wait();
+  return hasher_.digest();
+}
+
 void PartialFile::append(Bytes data) {
+  hash_thread_.update(hasher_, data);
   write_at(data_.get(), data, length_);
-  hasher_.update(data);
   length_ += data.size();
   if (length_ - checkpoint_ >= kCheckpointInterval) write_checkpoint();
   if (length_ - flushed_ >= kFlushInterval) {
@@ -170,7 +176,7 @@ void PartialFile::write_checkpoint() {
     write_at(journal_.get(), header, 0);
     journal_length_ = header.size();
   }
-  const JournalRecord record = make_record(header, length_, hasher_.digest());
+  const JournalRecord record = make_record(header, length_, digest());
   write_at(journal_.get(), record, journal_length_);
   journal_length_ += record.size();
   checkpoint_ = length_;
@@ -181,6 +187,7 @@ void PartialFile::restart() {
   journal_.reset();
   ::unlinkat(destination_.state_fd(), journal_name().c_str(), 0);
   truncate_to(data_.get(), 0);
+  hash_thread_.wait();
   hasher_ = Hasher();
   length_ = checkpoint_ = flushed_ = journal_length_ = 0;
 }

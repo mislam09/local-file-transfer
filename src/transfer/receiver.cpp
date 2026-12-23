@@ -237,7 +237,7 @@ class IncomingSession {
   }
 
   void open_partial(Incoming& incoming) {
-    incoming.partial = std::make_unique<PartialFile>(receiver_.destination_,
+    incoming.partial = std::make_unique<PartialFile>(receiver_.destination_, hash_thread_,
                                                      partial_key(peer_key_, incoming.offer.path),
                                                      stamp(incoming.offer), tick());
   }
@@ -362,6 +362,7 @@ class IncomingSession {
   Heartbeat heartbeat_;
   Begin begin_{};
   std::shared_ptr<IncomingTransfer> transfer_;
+  HashThread hash_thread_;  // shared by the partial files, so it has to outlive them
   std::map<std::uint64_t, Incoming> incoming_;
   std::optional<std::uint64_t> current_;  // the file whose data is arriving
   bool discarding_ = false;               // the current file failed; its remaining data is ignored

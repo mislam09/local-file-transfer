@@ -5,6 +5,7 @@
 #include <string>
 
 #include "base/fd.h"
+#include "crypto/hash_thread.h"
 #include "crypto/primitives.h"
 #include "fs/destination.h"
 
@@ -32,9 +33,10 @@ class PartialFile {
   static bool can_resume(const Destination& destination, const std::string& key);
 
   // Opens or creates the file. Data from an earlier attempt is verified, which can take a while;
-  // `tick` is called throughout. Data that belongs to another source version is dropped.
-  PartialFile(const Destination& destination, std::string key, const SourceStamp& stamp,
-              const std::function<void()>& tick);
+  // `tick` is called throughout. Data that belongs to another source version is dropped. New data
+  // is hashed on the given thread, which several files can share as long as they take turns.
+  PartialFile(const Destination& destination, HashThread& hash_thread, std::string key,
+              const SourceStamp& stamp, const std::function<void()>& tick);
 
   // Keeps verified data for a later attempt unless the file was published or discarded.
   ~PartialFile();
@@ -42,7 +44,7 @@ class PartialFile {
   PartialFile& operator=(const PartialFile&) = delete;
 
   std::uint64_t length() const { return length_; }
-  Digest digest() const { return hasher_.digest(); }
+  Digest digest();
 
   void append(Bytes data);
   void restart();
@@ -60,12 +62,13 @@ class PartialFile {
   void write_checkpoint();
 
   const Destination& destination_;
+  HashThread& hash_thread_;
   std::string key_;
   SourceStamp stamp_;
   UniqueFd data_;
   UniqueFd journal_;
   std::uint64_t journal_length_ = 0;
-  Hasher hasher_;
+  Hasher hasher_;  // may be in use by hash_thread_
   std::uint64_t length_ = 0;
   std::uint64_t checkpoint_ = 0;  // length covered by the last journal record
   std::uint64_t flushed_ = 0;
