@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <concepts>
 #include <limits>
+#include <tuple>
 #include <type_traits>
 
 #include "base/error.h"

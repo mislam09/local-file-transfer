@@ -1,5 +1,7 @@
 #include "crypto/primitives.h"
 
+#include <tuple>
+
 #include "base/error.h"
 
 namespace lft {
