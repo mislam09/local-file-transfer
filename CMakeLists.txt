@@ -33,6 +33,11 @@ add_library(lft_core STATIC
   src/base/error.cpp
   src/base/files.cpp
   src/base/text.cpp
+  src/crypto/channel.cpp
+  src/crypto/handshake.cpp
+  src/crypto/identity.cpp
+  src/crypto/peers.cpp
+  src/crypto/primitives.cpp
   src/net/socket.cpp)
 target_include_directories(lft_core PUBLIC src)
 target_link_libraries(lft_core PUBLIC lft::sodium Threads::Threads)
