@@ -39,6 +39,11 @@ add_library(lft_core STATIC
   src/crypto/pairing.cpp
   src/crypto/peers.cpp
   src/crypto/primitives.cpp
+  src/fs/destination.cpp
+  src/fs/hash_file.cpp
+  src/fs/partial_file.cpp
+  src/fs/path_rules.cpp
+  src/fs/source.cpp
   src/net/socket.cpp
   src/proto/messages.cpp)
 target_include_directories(lft_core PUBLIC src)

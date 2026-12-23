@@ -1,0 +1,78 @@
+#pragma once
+
+#include <sys/stat.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/fd.h"
+#include "base/files.h"
+
+namespace lft {
+
+std::int64_t modified_ns(const struct stat& info);
+
+// The directory that receives files. All access goes through descriptors opened one path component
+// at a time without following symbolic links, so nothing a peer sends can reach outside it, even if
+// another process swaps a directory for a link in the meantime.
+class Destination {
+ public:
+  // Creates the directory if needed, and takes a lock so that only one receiver uses it.
+  explicit Destination(const std::filesystem::path& root);
+  ~Destination();
+  Destination(const Destination&) = delete;
+  Destination& operator=(const Destination&) = delete;
+
+  // What is currently stored under a name.
+  enum class Found { nothing, file, other, alias };
+  struct Existing {
+    Found found = Found::nothing;
+    std::uint64_t size = 0;
+    std::int64_t modified_ns = 0;
+    std::string stored_name;  // for alias: the existing name that this file system treats as equal
+  };
+
+  // An open parent directory together with the last component of the path.
+  struct Location {
+    UniqueFd parent;
+    std::string name;
+  };
+
+  // Opens the parent of a path that has passed reject_path(), creating missing directories. Throws
+  // Error{io} with a readable reason when something is in the way.
+  Location locate(std::string_view path) const;
+
+  // Creates the directory, or accepts an existing one. The owner always keeps full access.
+  void make_directory(std::string_view path, mode_t mode) const;
+
+  Existing inspect(const Location& location) const;
+
+  // Opens an existing regular file for reading.
+  UniqueFd open_existing(const Location& location) const;
+
+  // Moves a finished file from the state directory to its final name. With `replace` unset it fails
+  // with EEXIST instead of overwriting. Returns 0 or an errno value.
+  int publish(const std::string& state_name, const Location& location, bool replace) const;
+
+  std::uint64_t free_space() const;
+  int state_fd() const { return state_.get(); }
+  mode_t umask_bits() const { return umask_; }
+
+  // Makes completed renames durable.
+  void flush() const;
+
+ private:
+  UniqueFd step_into(int parent, const std::string& name, mode_t mode) const;
+  std::string stored_name(int parent, const std::string& name) const;
+
+  UniqueFd root_;
+  UniqueFd state_;
+  std::optional<FileLock> lock_;
+  mode_t umask_ = 022;
+  bool ignores_case_ = false;
+};
+
+}  // namespace lft
