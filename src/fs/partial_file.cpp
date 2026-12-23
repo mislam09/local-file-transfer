@@ -230,7 +230,7 @@ PartialSummary sweep_partial_files(const Destination& destination) {
   PartialSummary summary;
   for (const std::string& key : data) {
     const std::string name = key + ".part";
-    struct stat info {};
+    struct stat info{};
     if (journals.erase(key) == 0) {
       ::unlinkat(destination.state_fd(), name.c_str(), 0);
     } else if (::fstatat(destination.state_fd(), name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0) {

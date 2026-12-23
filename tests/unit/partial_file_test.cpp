@@ -180,7 +180,7 @@ TEST_CASE("publishing applies the metadata") {
   const auto location = destination.locate("hello.sh");
   REQUIRE(destination.publish(file.data_name(), location, false) == 0);
   file.mark_published();
-  struct stat info {};
+  struct stat info{};
   REQUIRE(::stat((directory / "hello.sh").c_str(), &info) == 0);
   const mode_t mask = ::umask(0);
   ::umask(mask);

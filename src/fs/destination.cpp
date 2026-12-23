@@ -54,7 +54,7 @@ int rename_no_replace(int from_dir, const char* from, int to_dir, const char* to
 
   // FAT and exFAT have neither. The caller serialises renames of this program, so only another
   // program that creates the same name at this very moment could still be overwritten.
-  struct stat info {};
+  struct stat info{};
   if (::fstatat(to_dir, to, &info, AT_SYMLINK_NOFOLLOW) == 0) return EEXIST;
   return ::renameat(from_dir, from, to_dir, to) == 0 ? 0 : errno;
 }
@@ -89,7 +89,7 @@ Destination::Destination(const std::filesystem::path& root) : umask_(current_uma
   }
   // The previous owner removes the state directory when it exits. A lock on a file that is already
   // unlinked protects nothing.
-  struct stat info {};
+  struct stat info{};
   if (::fstatat(state_.get(), "lock", &info, AT_SYMLINK_NOFOLLOW) != 0) {
     throw Error(ErrorKind::usage,
                 "another lft process was still closing " + root.string() + ". Try again.");
@@ -199,7 +199,7 @@ void Destination::make_directory(std::string_view path, mode_t mode) const {
 
 Destination::Existing Destination::inspect(const Location& location) const {
   Existing existing;
-  struct stat info {};
+  struct stat info{};
   if (::fstatat(location.parent.get(), location.name.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
     if (errno == ENOENT) return existing;
     throw_errno(ErrorKind::io, "cannot inspect '" + printable(location.name) + "'");
@@ -251,7 +251,7 @@ void Destination::update_metadata(const Location& location, const Existing& insp
                                   std::int64_t modified_ns) const {
   if (inspected.mode == (mode & ~umask_) && inspected.modified_ns == modified_ns) return;
   const UniqueFd fd = open_existing(location);
-  struct stat info {};
+  struct stat info{};
   // Giving the source's time to other contents would hide the difference from every later transfer.
   if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
       static_cast<std::uint64_t>(info.st_size) != inspected.size ||
@@ -273,7 +273,7 @@ int Destination::publish(const std::string& state_name, const Location& location
 }
 
 std::uint64_t Destination::free_space() const {
-  struct statvfs info {};
+  struct statvfs info{};
   if (::fstatvfs(root_.get(), &info) != 0) return UINT64_MAX;
   return static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize;
 }

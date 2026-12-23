@@ -92,7 +92,7 @@ class IncomingSession {
     bool awaiting_comparison = false;
     Destination::Existing existing;         // what it is compared with
     std::optional<Digest> existing_digest;  // of that file
-    std::uint64_t counted = 0;  // this file's share of IncomingTransfer::bytes_done
+    std::uint64_t counted = 0;              // this file's share of IncomingTransfer::bytes_done
   };
 
   [[noreturn]] static void out_of_order() {
@@ -186,8 +186,8 @@ class IncomingSession {
         finish_equal(offer, location, existing);
         return;
       }
-      // Same size but another time: often the same file copied by other means. Both sides read their
-      // copy at the same time.
+      // Same size but another time: often the same file copied by other means. Both sides read
+      // their copy at the same time.
       const UniqueFd fd = receiver_.destination_.open_existing(location);
       send_message(channel_, Decision{offer.index, Action::compare, 0, {}});
       incoming.awaiting_comparison = true;

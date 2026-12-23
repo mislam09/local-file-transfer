@@ -299,7 +299,7 @@ class Stream {
     // O_NONBLOCK: do not hang if the file was replaced by a FIFO after the scan.
     file.fd = UniqueFd(::open(job_.tree.local_path(entry).c_str(),
                               O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    struct stat info {};
+    struct stat info{};
     if (!file.fd || ::fstat(file.fd.get(), &info) != 0) {
       resolve(index, FileStatus::failed, errno_text(errno));
       return;
@@ -414,7 +414,7 @@ class Stream {
         }
       }
     }
-    struct stat info {};
+    struct stat info{};
     if (::fstat(file.fd.get(), &info) != 0 ||
         SourceStamp{static_cast<std::uint64_t>(info.st_size), modified_ns(info)} != file.stamp) {
       abort_changed(decision.index);
