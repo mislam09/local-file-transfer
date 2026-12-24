@@ -10,6 +10,7 @@
 
 #ifdef __APPLE__
 #include <sys/attr.h>
+#include <sys/mount.h>
 #include <sys/stdio.h>
 #else
 #include <linux/fs.h>
@@ -296,9 +297,16 @@ int Destination::publish(const std::string& state_name, const Location& location
 }
 
 std::uint64_t Destination::free_space() const {
+#ifdef __APPLE__
+  // The block counts of statvfs have only 32 bits there and wrap at 16 TiB.
+  struct statfs info{};
+  if (::fstatfs(root_.get(), &info) != 0) return UINT64_MAX;
+  return static_cast<std::uint64_t>(info.f_bavail) * info.f_bsize;
+#else
   struct statvfs info{};
   if (::fstatvfs(root_.get(), &info) != 0) return UINT64_MAX;
   return static_cast<std::uint64_t>(info.f_bavail) * info.f_frsize;
+#endif
 }
 
 }  // namespace lft

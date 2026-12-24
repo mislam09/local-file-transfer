@@ -111,3 +111,13 @@ TEST_CASE("a file that changed after it was compared keeps its own time") {
   CHECK(destination.inspect(location).modified_ns == 1'000'000'000);
   CHECK(destination.inspect(location).mode == 0600);
 }
+
+TEST_CASE("the free space is given in bytes") {
+  const test::TempDir directory;
+  const Destination destination(directory.path());
+  const std::uint64_t ours = destination.free_space();
+  const std::uint64_t reference = stdfs::space(directory.path()).available;
+  // Other programs use the disk meanwhile. The reference wraps on macOS with more than 16 TiB free.
+  CHECK(ours > reference / 2);
+  if (reference < (std::uint64_t{1} << 43)) CHECK(ours / 2 < reference + (1 << 20));
+}
