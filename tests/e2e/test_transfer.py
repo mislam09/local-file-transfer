@@ -170,7 +170,7 @@ class Transfer(TransferTest):
         (self.source / "ok.c").write_text("int y;")
         receiver = self.receive()
         result = self.send(receiver, expect=1)
-        self.assertIn("reserved on Windows", result.stderr)
+        self.assertIn("reserved on Windows; lft receive --allow-reserved-names", result.stderr)
         receiver.stop()
         receiver = self.receive("--allow-reserved-names")
         self.send(receiver)

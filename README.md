@@ -149,6 +149,9 @@ recovery, and what happens with existing files, unusual names, permissions and l
   the network, but not free.
 - An existing file with the same size and modification time counts as unchanged unless `--checksum`
   is given.
+- Names that Windows reserves, such as `aux.c` or `nul.txt`, are refused unless the receiver runs
+  with `--allow-reserved-names`. Names with a backslash are always refused.
+- Directories that already exist at the destination keep their permissions, also with `--replace`.
 - The list of files is held in memory, so a tree with millions of files needs memory on the sender.
 - After its transfer, `receive --once` stays for about one second, or for up to 70 seconds if the
   connection broke at the end, in case the sender missed the last message. It refuses new transfers

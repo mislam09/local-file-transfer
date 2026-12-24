@@ -62,7 +62,7 @@ std::optional<std::string> reject_path(std::string_view path, const PathRules& r
       return "the path is reserved for partial transfers";
     }
     if (!rules.allow_windows_reserved && is_windows_device(component)) {
-      return "the name is reserved on Windows (see --allow-reserved-names)";
+      return "the name is reserved on Windows; lft receive --allow-reserved-names accepts it";
     }
   }
   return {};
