@@ -138,6 +138,10 @@ recovery, and what happens with existing files, unusual names, permissions and l
 - An existing file with the same size and modification time counts as unchanged unless `--checksum`
   is given.
 - The list of files is held in memory, so a tree with millions of files needs memory on the sender.
+- After its transfer, `receive --once` stays for about one second, or for up to 70 seconds if the
+  connection broke at the end, in case the sender missed the last message. It refuses new transfers
+  in that time. A script that starts it in a loop should let it exit before the next send, or try a
+  refused send again.
 - There is no device discovery. You need the address once.
 
 ## Performance
