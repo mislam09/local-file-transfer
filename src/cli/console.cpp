@@ -314,8 +314,12 @@ void ReceiveReporter::transfer_started(const IncomingTransfer& transfer) {
 void ReceiveReporter::transfer_finished(const IncomingTransfer& transfer) {
   console_.status("");  // drawn again soon if other transfers are still running
   const double seconds = seconds_since(transfer.started);
-  std::string line = "Received " + count_of(transfer.files_received, "file") + " from '" +
-                     transfer.peer_name + "'";
+  std::string line = "Received ";
+  if (transfer.files_missing() > 0) line += std::to_string(transfer.files_received) + " of ";
+  line += count_of(transfer.files_missing() > 0 ? transfer.expected_files
+                                                : transfer.files_received.load(),
+                   "file") +
+          " from '" + transfer.peer_name + "'";
   if (transfer.files_unchanged > 0) {
     line += ", " + std::to_string(transfer.files_unchanged) + " already here";
   }
@@ -327,6 +331,7 @@ void ReceiveReporter::transfer_finished(const IncomingTransfer& transfer) {
   console_.event("transfer_finished", {{"peer", transfer.peer_name},
                                        {"files_received", transfer.files_received.load()},
                                        {"files_unchanged", transfer.files_unchanged.load()},
+                                       {"files_missing", transfer.files_missing()},
                                        {"refused", transfer.refused.load()},
                                        {"bytes_transferred", transfer.bytes_transferred.load()},
                                        {"seconds", seconds}});

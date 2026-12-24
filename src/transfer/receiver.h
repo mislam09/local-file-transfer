@@ -65,6 +65,13 @@ struct IncomingTransfer {
   // names. Holds only paths that are not plain ASCII.
   std::mutex entries_mutex;
   std::map<std::string, std::string> entries;  // Destination::entry_id() and path
+
+  // The files that did not arrive, whichever side is the reason. If this program was restarted
+  // during the transfer, it also counts the files that arrived before that.
+  std::uint64_t files_missing() const {
+    const std::uint64_t here = files_received + files_unchanged;
+    return expected_files > here ? expected_files - here : 0;
+  }
 };
 
 // Called from several threads at once.
@@ -87,8 +94,8 @@ class Receiver {
   ~Receiver();
 
   // Serves until cancelled, which is how a permanent receiver normally ends. With `once` it serves
-  // until one transfer has finished and returns false when something in it was not received; being
-  // cancelled before that throws.
+  // until one transfer has finished, and others that were running then, and returns false when
+  // something in them was not received; being cancelled before that throws.
   bool run();
 
  private:

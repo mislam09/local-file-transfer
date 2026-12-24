@@ -509,6 +509,7 @@ Receiver::~Receiver() {
 
 bool Receiver::run() {
   events_.listening(listener_.port(), sweep_partial_files(destination_));
+  bool unfinished = false;  // some transfer has a connection
   while (!cancel_.requested() && Socket::Clock::now() < once_leave_.load()) {
     auto socket = listener_.accept(std::chrono::milliseconds(250), stop_);
     reap_connections(false);
@@ -521,12 +522,16 @@ bool Receiver::run() {
         transfer->bytes_shown = std::max(transfer->bytes_shown, done);
         if (transfer->connections > 0) active.push_back(transfer);
       }
+      unfinished = !active.empty();
+      // Transfers that are still running may finish too, also after losing their connection. Under
+      // the lock, so that this cannot undo what finish_transfer() and sender_left() set.
+      if (once_done_ && unfinished) once_leave_ = Socket::Clock::now() + kStayAfterLoss;
     }
     events_.progress(active);
   }
   if (cancel_.requested()) stop_.request();
   reap_connections(true);
-  if (options_.once && !once_done_) cancel_.check();
+  if (options_.once && (!once_done_ || unfinished)) cancel_.check();
   return !once_failed_;
 }
 
@@ -633,7 +638,7 @@ void Receiver::finish_transfer(const DeviceKey& peer, const TransferId& id) {
   events_.transfer_finished(*transfer);
   if (options_.once) {
     // Another transfer that is already running may still finish after this one.
-    if (transfer->refused > 0) once_failed_ = true;
+    if (transfer->refused > 0 || transfer->files_missing() > 0) once_failed_ = true;
     once_done_ = true;
     once_leave_ = Socket::Clock::now() + kStayAfterLoss;
   }

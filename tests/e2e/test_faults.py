@@ -203,6 +203,21 @@ class Network(TransferTest):
         self.assertEqual(proxy.connections, 3)
         self.assert_same_tree()
 
+    def test_a_cut_is_repaired_after_another_transfer_ended_the_wait(self):
+        """With --once, transfers that are already running may still finish, also over a new
+        connection."""
+        write_random(self.source / "f", 6_000_000)
+        write_random(self.base / "small", 10)
+        proxy = self.proxied([Fault(cut_after=2)], "--once")
+        slow = self.sender.start("send", self.source, "--to", proxy.address, "--limit", "1500K")
+        self.live.wait_for("transfer_started")
+        self.send(self.live, items=[self.base / "small"])
+        output, errors = slow.communicate(timeout=60)
+        self.assertEqual(slow.returncode, 0, output + errors)
+        self.assertIn("Reconnecting", errors)
+        self.assertEqual(self.live.wait(timeout=10), 0)
+        self.assert_same_tree()
+
     def test_a_silent_link_is_replaced_when_both_time_limits_are_equal(self):
         """As with the default options, where both are 30 seconds."""
         write_random(self.source / "f", 20_000_000)

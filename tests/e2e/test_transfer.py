@@ -294,6 +294,34 @@ class Transfer(TransferTest):
         self.assertEqual(process.returncode, 3)
         self.assertEqual(tree_contents(self.destination / "source"), {})
 
+    def test_interrupting_a_receiver_whose_second_transfer_is_still_running(self):
+        write_random(self.source / "f", 20_000_000)
+        write_random(self.base / "small", 10)
+        receiver = self.receive("--once")
+        slow = self.sender.start("send", self.source, "--to", receiver.address, "--limit", "2M",
+                                 "--retry", "0")
+        receiver.wait_for("transfer_started")
+        self.send(receiver, items=[self.base / "small"])
+        receiver.wait_for("transfer_finished")
+        time.sleep(1.5)  # longer than the receiver stays after a transfer
+        self.assertIsNone(receiver.process.poll())
+        receiver.process.send_signal(signal.SIGINT)
+        self.assertEqual(receiver.wait(timeout=3), 130)
+        slow.communicate(timeout=20)
+        self.assertEqual(slow.returncode, 3)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read every file")
+    def test_a_single_transfer_fails_when_the_sender_cannot_read_a_file(self):
+        (self.source / "ok").write_text("x")
+        (self.source / "no").write_text("y")
+        (self.source / "no").chmod(0)
+        receiver = self.receive("--once")
+        self.send(receiver, expect=1)
+        self.assertEqual(receiver.wait(), 1)
+        finished = receiver.of_type("transfer_finished")[0]
+        self.assertEqual((finished["files_received"], finished["files_missing"]), (1, 1))
+        self.assertEqual(sorted(tree_contents(self.destination / "source")), ["ok"])
+
     def test_both_sides_agree_about_a_failed_directory(self):
         (self.source / "empty").mkdir()
         (self.source / "f").write_text("x")

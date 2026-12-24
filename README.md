@@ -101,6 +101,10 @@ The exit status is 0 when everything arrived or was already there, 1 when someth
 wrong usage, 3 for a failed connection, 4 for a device that is not trusted, 5 for a local error and
 130 after Ctrl-C. Ctrl-C is the normal way to stop `receive` without `--once` and gives 0 there.
 
+The sender's status is the one to rely on. The receiver does not learn about directories that the
+sender could not list. A `receive --once` that was started again during a transfer does not know
+which files had arrived before, and gives 1 if there were any.
+
 For a machine without a person in front of it, run `lft id` on both devices and
 `lft peers add NAME ID` on each with the other's ID.
 
@@ -149,7 +153,8 @@ recovery, and what happens with existing files, unusual names, permissions and l
 - After its transfer, `receive --once` stays for about one second, or for up to 70 seconds if the
   connection broke at the end, in case the sender missed the last message. It refuses new transfers
   in that time. A script that starts it in a loop should let it exit before the next send, or try a
-  refused send again.
+  refused send again. Transfers that are still running when the first one ends may finish, and it
+  waits up to 70 seconds for one that lost its connection.
 - There is no device discovery. You need the address once.
 
 ## Performance
