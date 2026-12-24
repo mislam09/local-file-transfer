@@ -14,6 +14,8 @@ namespace lft {
 namespace {
 
 constexpr auto kPlainInterval = std::chrono::seconds(5);
+// How often an open question looks whether the other device is still there.
+constexpr auto kPeerCheckInterval = std::chrono::milliseconds(100);
 
 std::size_t terminal_width() {
   winsize size{};
@@ -168,20 +170,31 @@ bool ConsoleApprover::approve(const PairingRequest& request) {
   std::fflush(stdout);
 
   std::string answer;
+  bool left_alone = false;
   const auto deadline = std::chrono::steady_clock::now() + kApprovalTimeout;
   while (!answer.ends_with('\n') && answer.size() < 64) {
+    left_alone = request.peer_has_left();
+    if (left_alone) break;
     const auto left =
         std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
     std::array<pollfd, 2> fds = {pollfd{STDIN_FILENO, POLLIN, 0}, pollfd{cancel_.fd(), POLLIN, 0}};
     if (left.count() <= 0 || cancel_.requested()) break;
-    if (::poll(fds.data(), fds.size(), static_cast<int>(left.count())) <= 0) continue;
+    const auto pause = std::min(left, kPeerCheckInterval);
+    if (::poll(fds.data(), fds.size(), static_cast<int>(pause.count())) <= 0) continue;
     char c = 0;
     if (fds[0].revents != 0 && ::read(STDIN_FILENO, &c, 1) != 1) break;
     if (c != 0) answer += c;
   }
   if (!answer.ends_with('\n')) console_.message("");
+  if (left_alone) {
+    console_.message("'" + request.peer_name + "' has closed the connection. No answer is needed.");
+  }
   console_.hold_status(false);
   return answer == "y\n" || answer == "Y\n" || answer == "yes\n";
+}
+
+void ConsoleApprover::waiting_for_peer(const PairingRequest& request) {
+  console_.message("Waiting for '" + request.peer_name + "' to confirm the code on its side.");
 }
 
 void ConsoleApprover::show_code(const PairingRequest& request) {

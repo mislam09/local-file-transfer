@@ -46,6 +46,10 @@ class Socket {
   // True when a read would not block, including at end of stream.
   bool readable_now();
 
+  // True when the peer has closed the connection or it broke. Data that arrived before that is kept
+  // for later reads. Does not wait.
+  bool peer_has_left();
+
   void set_idle_timeout(std::chrono::milliseconds timeout) { idle_timeout_ = timeout; }
   void set_deadline(std::optional<Clock::time_point> deadline) { deadline_ = deadline; }
 

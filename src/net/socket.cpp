@@ -250,6 +250,22 @@ bool Socket::readable_now() {
   return ::poll(&fd, 1, 0) > 0;
 }
 
+bool Socket::peer_has_left() {
+  if (buffer_begin_ == buffer_end_) buffer_begin_ = buffer_end_ = 0;
+  while (buffer_end_ < buffer_.size()) {
+    const ssize_t count =
+        ::recv(fd_.get(), buffer_.data() + buffer_end_, buffer_.size() - buffer_end_, 0);
+    if (count > 0) {
+      buffer_end_ += static_cast<std::size_t>(count);
+    } else if (count == 0) {
+      return true;
+    } else if (errno != EINTR) {
+      return errno != EAGAIN && errno != EWOULDBLOCK;
+    }
+  }
+  return false;
+}
+
 void Socket::shutdown() noexcept { ::shutdown(fd_.get(), SHUT_RDWR); }
 
 UniqueFd Socket::duplicate() const { return UniqueFd(::fcntl(fd_.get(), F_DUPFD_CLOEXEC, 0)); }

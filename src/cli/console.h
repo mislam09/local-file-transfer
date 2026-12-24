@@ -72,6 +72,7 @@ class ConsoleApprover : public Approver {
   ConsoleApprover(Console& console, bool allowed, const Cancel& cancel);
   bool can_ask() const override { return can_ask_; }
   bool approve(const PairingRequest& request) override;
+  void waiting_for_peer(const PairingRequest& request) override;
   void show_code(const PairingRequest& request) override;
 
  private:

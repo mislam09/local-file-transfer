@@ -62,6 +62,10 @@ The receiver asks the same question. After both answers the devices remember eac
 `lft send photos --to studio` works without an address. The capture above is from two containers on
 one machine.
 
+The receiver asks about one new device at a time. While its question is open, it refuses other
+devices that it does not know, and they can try again after the answer. The question goes away when
+the sender gives up.
+
 The receiver listens on TCP port 18300 (`--port`), which a firewall on that computer has to allow. If
 a device gets a new address, send to the address once and its name works again.
 

@@ -122,3 +122,27 @@ TEST_CASE("writing to a closed peer is an error and not a signal") {
   const std::vector<std::uint8_t> data(1'000'000);
   CHECK(error_kind([&, w = &writer] { w->write_all(data); }) == ErrorKind::network);
 }
+
+TEST_CASE("a peer that has left is noticed without losing what it sent") {
+  const Cancel cancel;
+  auto [writer, reader] = make_pair(cancel);
+  CHECK_FALSE(reader.peer_has_left());
+  const std::vector<std::uint8_t> sent = {1, 2, 3, 4};
+  writer.write_all(Bytes(sent).first(3));
+  std::array<std::uint8_t, 2> first{};
+  reader.read_exact(first);
+  CHECK_FALSE(reader.peer_has_left());
+  writer.write_all(Bytes(sent).last(1));
+  CHECK_FALSE(reader.peer_has_left());
+  CHECK(reader.readable_now());
+  {
+    const Socket closed = std::move(writer);
+  }
+  CHECK(reader.peer_has_left());
+  CHECK(reader.peer_has_left());
+  std::array<std::uint8_t, 2> rest{};
+  reader.read_exact(rest);
+  CHECK(first == std::array<std::uint8_t, 2>{1, 2});
+  CHECK(rest == std::array<std::uint8_t, 2>{3, 4});
+  CHECK(error_kind([&, r = &reader] { r->read_exact(rest); }) == ErrorKind::network);
+}

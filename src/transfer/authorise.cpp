@@ -87,13 +87,21 @@ Peer authorise(Session& session, Role role, const Identity& identity, PeerStore&
   }
 
   PairingRequest request{session.peer_name, session.peer_key, channel.socket().peer_address(),
-                         agree_on_code(session, role), name_warning(session, peers, address)};
+                         agree_on_code(session, role), name_warning(session, peers, address),
+                         [&channel] { return channel.socket().peer_has_left(); }};
   channel.socket().set_deadline({});
   bool approved = ours == TrustState::trusted;
   if (approved) {
     approver.show_code(request);
   } else {
     approved = approver.approve(request);
+    if (!approved && request.peer_has_left()) {
+      // Reports a lost connection, unless the peer has answered before it left.
+      if (!expect_message<PairAnswer>(channel).approved) {
+        throw Error(ErrorKind::untrusted, "'" + session.peer_name + "' refused the connection");
+      }
+      throw Error(ErrorKind::untrusted, "'" + session.peer_name + "' left before it was approved");
+    }
   }
   send_message(channel, PairAnswer{approved});
   if (!approved) {
@@ -101,6 +109,9 @@ Peer authorise(Session& session, Role role, const Identity& identity, PeerStore&
   }
   channel.socket().set_deadline(Socket::Clock::now() + kApprovalTimeout + std::chrono::seconds(30));
   channel.socket().set_idle_timeout(kApprovalTimeout + std::chrono::seconds(30));
+  if (theirs == TrustState::ask && !channel.socket().readable_now()) {
+    approver.waiting_for_peer(request);
+  }
   if (!expect_message<PairAnswer>(channel).approved) {
     throw Error(ErrorKind::untrusted, "'" + session.peer_name + "' refused the connection");
   }

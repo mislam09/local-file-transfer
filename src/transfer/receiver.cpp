@@ -455,6 +455,14 @@ class IncomingSession {
   bool finished_ = false;
 };
 
+// Stands in while the person is busy with a question about another device.
+class NobodyToAsk : public Approver {
+ public:
+  bool can_ask() const override { return false; }
+  bool approve(const PairingRequest&) override { return false; }
+  void show_code(const PairingRequest&) override {}
+};
+
 // A connection is pending until it belongs to a trusted device or to the one device that the user
 // is being asked about. Pending ones may be evicted to make room.
 class Receiver::Connection {
@@ -565,10 +573,12 @@ void Receiver::serve(Socket socket, Connection& connection) {
       // Trusted devices never wait behind an open question.
       std::unique_lock lock(approval_mutex_, std::defer_lock);
       if (!peers_.find(session.peer_key) && !lock.try_lock()) {
-        throw Error(ErrorKind::untrusted, "refused while another device awaits approval");
+        NobodyToAsk nobody;
+        known = authorise(session, Role::server, identity_, peers_, nobody, "");
+      } else {
+        connection.settle();
+        known = authorise(session, Role::server, identity_, peers_, approver_, "");
       }
-      connection.settle();
-      known = authorise(session, Role::server, identity_, peers_, approver_, "");
     }
     session.channel.socket().set_idle_timeout(options_.timeout);
     IncomingSession(*this, session, known.name).run();

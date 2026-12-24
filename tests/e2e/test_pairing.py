@@ -4,6 +4,7 @@ import os
 import pty
 import re
 import select
+import signal
 import subprocess
 import time
 import unittest
@@ -123,6 +124,60 @@ class Pairing(TransferTest):
         receiver.read_until("refused the connection")
         self.assertEqual(self.host.run("peers").stdout, "")
         self.assertEqual(self.stranger.run("peers").stdout, "")
+
+    def test_the_question_ends_when_the_sender_has_gone(self):
+        """Otherwise nobody else could be approved until somebody answers it."""
+        def decline(sender):
+            sender.type("\n")
+            self.assertEqual(sender.wait(), 4)
+
+        def interrupt(sender):
+            sender.process.send_signal(signal.SIGINT)
+            self.assertEqual(sender.wait(), 4)
+
+        def approve_and_interrupt(sender):
+            sender.type("y\n")
+            sender.read_until("Waiting for 'host'")
+            sender.process.send_signal(signal.SIGINT)
+            self.assertEqual(sender.wait(), 130)
+
+        sender, receiver, port = self.meet()
+        for leave in (decline, interrupt, approve_and_interrupt):
+            with self.subTest(leave=leave.__name__):
+                sender.read_until(r"\[y/N\]")
+                receiver.read_until(r"\[y/N\]")
+                receiver.output = ""
+                leave(sender)
+                receiver.read_until("'stranger' .* ended: ")
+                receiver.output = ""
+                sender = self.terminal(self.stranger, "send", self.source, "--to",
+                                       f"127.0.0.1:{port}")
+        self.assertEqual(sender.read_until(CODE)[1], receiver.read_until(CODE)[1])
+        sender.read_until(r"\[y/N\]")
+        receiver.read_until(r"\[y/N\]")
+        sender.type("y\n")
+        receiver.type("y\n")
+        self.assertEqual(sender.wait(), 0, sender.output)
+
+    def test_the_question_ends_when_the_receiver_has_declined(self):
+        sender, receiver, _ = self.meet()
+        sender.read_until(r"\[y/N\]")
+        receiver.read_until(r"\[y/N\]")
+        receiver.type("n\n")
+        self.assertEqual(sender.wait(), 4)
+        self.assertIn("refused the connection", sender.output)
+
+    def test_a_device_that_comes_during_a_question_is_told_so(self):
+        sender, receiver, port = self.meet()
+        receiver.read_until(r"\[y/N\]")
+        other = self.terminal(self.sender, "send", self.source, "--to", f"127.0.0.1:{port}")
+        self.assertEqual(other.wait(), 4, other.output)
+        self.assertIn("nobody there can approve it now", other.output)
+        # The open question is not affected.
+        sender.read_until(r"\[y/N\]")
+        sender.type("y\n")
+        receiver.type("y\n")
+        self.assertEqual(sender.wait(), 0, sender.output)
 
     def test_answer_typed_before_the_question_does_not_count(self):
         port = free_port()

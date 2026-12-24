@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <string>
 
 #include "base/error.h"
@@ -33,6 +34,8 @@ struct PairingRequest {
   std::string address;
   std::string code;
   std::string warning;  // empty, or a reason for extra care
+  // Tells whether the peer has closed the connection, so that the answer no longer matters.
+  std::function<bool()> peer_has_left;
 };
 
 // Asks the person at this device about devices that are not trusted yet.
@@ -40,8 +43,11 @@ class Approver {
  public:
   virtual ~Approver() = default;
   virtual bool can_ask() const = 0;
-  // Returns true only when the person confirms that both devices show the same code.
+  // Returns true only when the person confirms that both devices show the same code. Gives up when
+  // the peer has left.
   virtual bool approve(const PairingRequest& request) = 0;
+  // Called after an approval when the person at the other side has not answered yet.
+  virtual void waiting_for_peer(const PairingRequest&) {}
   // Shows the code while only the other side needs approval.
   virtual void show_code(const PairingRequest& request) = 0;
 };
