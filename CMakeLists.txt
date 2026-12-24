@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(lft VERSION 0.1.1 DESCRIPTION "Encrypted, resumable file transfer on a local network"
+project(lft VERSION 0.1.2 DESCRIPTION "Encrypted, resumable file transfer on a local network"
         LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
