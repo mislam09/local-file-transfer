@@ -70,6 +70,10 @@ where it was. A link that only goes silent, like a pulled cable, is noticed afte
 (`--timeout`). If the connection does not come back in time, or either program was stopped, run the
 same command again. A send that cannot connect in the first place fails at once.
 
+If you stop the sender while the link is silent, the receiver can take up to 30 seconds (its own
+`--timeout`) to notice. Until then a new attempt can fail with
+`another transfer is writing this file`. Run it again after that time.
+
 ## Commands
 
 | Command | Purpose |

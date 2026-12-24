@@ -105,8 +105,8 @@ receiver flushes the file system before it confirms.
 Only one connection at a time may work on a file. When a sender reconnects, the receiver may still
 be waiting on the old connection. An offer from the same transfer closes that connection, waits until
 it has saved its state, however long the disk takes, and only then looks at the file. The same holds
-for a new transfer when the old connection is gone. If the old one still works, the new offer fails
-after 10 seconds.
+for a new transfer when the old connection is gone. If the old one still works, or is silent and has
+not reached its time limit yet, the new offer fails after 10 seconds.
 
 ## Paths
 
