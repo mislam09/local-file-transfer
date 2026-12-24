@@ -45,6 +45,21 @@ class Transfer(TransferTest):
                 self.assertEqual(copy.stat().st_mode, path.stat().st_mode & ~umask, path)
         self.assertEqual([p.name for p in self.destination.iterdir()], ["source"])
 
+    def test_directories_keep_their_permissions_with_several_streams(self):
+        """The files in a directory can overtake the message that brings its permissions."""
+        directories = [self.source / f"d{i:03}" for i in range(400)]
+        for directory in directories:
+            directory.mkdir()
+            (directory / "f").write_text("x")
+            directory.chmod(0o700)
+        receiver = self.receive("--once")
+        self.send(receiver, "--streams", "8")
+        self.assertEqual(receiver.wait(), 0)
+        self.assert_same_tree()
+        modes = {d.name: (self.destination / "source" / d.name).stat().st_mode & 0o777
+                 for d in directories}
+        self.assertEqual({name: oct(mode) for name, mode in modes.items() if mode != 0o700}, {})
+
     def test_repeating_a_transfer_sends_nothing(self):
         write_random(self.source / "a", 5_000_000)
         write_random(self.source / "b", 10)

@@ -57,6 +57,18 @@ class FileQueue {
     changed_.notify_all();
   }
 
+  // The files may be offered from now on, because the directories are there.
+  void open() {
+    const std::lock_guard lock(mutex_);
+    open_ = true;
+    changed_.notify_all();
+  }
+
+  void wait_until_open() {
+    std::unique_lock lock(mutex_);
+    changed_.wait(lock, [&] { return open_; });
+  }
+
   void resolve() {
     const std::lock_guard lock(mutex_);
     --unresolved_;
@@ -78,6 +90,7 @@ class FileQueue {
   std::size_t next_ = 0;
   std::vector<std::size_t> returned_;
   std::size_t unresolved_;
+  bool open_ = false;
 };
 
 // Marks one stream as disconnected. An outage usually hits all streams, and only the first one to
@@ -237,7 +250,10 @@ class Stream {
   SecureChannel& channel() { return session_->channel; }
 
   void run_session() {
-    if (primary_) send_directories();
+    if (primary_) {
+      send_directories();
+      job_.queue.open();
+    }
     for (;;) {
       offer_files();
       if (!ready_.empty()) {
@@ -534,7 +550,9 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
       try {
         for (std::size_t i = 1; i < count; ++i) {
           Stream& stream = streams.emplace_back(job, false);
-          others.emplace_back([&stream] {
+          others.emplace_back([&job, &stream] {
+            // A file that overtakes its directory would create it with default permissions.
+            job.queue.wait_until_open();
             try {
               stream.run();
             } catch (const std::exception&) {
@@ -546,6 +564,7 @@ SendSummary send_tree(const SourceTree& tree, const SendOptions& options, const 
       } catch (...) {
         error = std::current_exception();
         job.stop.request();
+        job.queue.open();  // nobody may keep waiting for that
       }
       for (std::thread& thread : others) thread.join();
     } catch (...) {
