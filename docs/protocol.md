@@ -132,6 +132,7 @@ be a link, since the user chose it.
 | Two paths of one transfer become the same file there | The first one is stored, the second one is reported, also with `--replace`. Directories are merged |
 | Empty files and directories | Transferred |
 | Permissions | The `rwx` bits, reduced by the receiver's umask; set-ID and sticky bits are dropped; the owner keeps full access to directories |
+| Directory exists with other permissions | Left as it is, also with `--replace` |
 | Modification time | Kept for files, not for directories |
 | File system that cannot store permissions or exact times | The contents are kept and the values it refuses are dropped |
 | Symbolic links inside a sent directory, sockets, FIFOs, devices | Skipped and counted |

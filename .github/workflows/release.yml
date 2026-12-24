@@ -56,9 +56,10 @@ jobs:
             exit 1
           fi
           name=lft-$version-${{ matrix.target }}
-          mkdir "$name"
+          mkdir -p "$name/docs"
           cmake --install build --strip --prefix "$PWD/installed"
           cp installed/bin/lft LICENSE README.md "$name"
+          cp docs/*.md "$name/docs"
           cp build/libsodium/src/libsodium_pinned/LICENSE "$name/LICENSE-libsodium"
           "$name/lft" --version
           tar -czf "$name.tar.gz" "$name"

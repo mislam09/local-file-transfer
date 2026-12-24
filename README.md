@@ -17,7 +17,14 @@ It runs on macOS and Linux. Windows is not supported.
 The [releases page](https://github.com/mislam09/local-file-transfer/releases) has packages for Linux
 (x86-64 and arm64, with glibc 2.35 or later) and macOS 15 or later (Intel and Apple silicon). They
 need no other software. The macOS program is not notarised, so if you download it with a browser,
-run `xattr -d com.apple.quarantine lft` once.
+run `xattr -d com.apple.quarantine lft` once in the unpacked directory. To unpack and install a
+package:
+
+```
+tar -xzf lft-*.tar.gz
+cd lft-*/
+sudo install -m 755 lft /usr/local/bin/lft      # or run ./lft directly
+```
 
 To build it yourself you need CMake 3.24 or later, a C++20 compiler (GCC 11 or later, or a current
 Clang) and, preferably, libsodium. If libsodium is not installed, the build downloads and compiles a
@@ -95,7 +102,7 @@ If you stop the sender while the link is silent, the receiver can take up to 30 
 - `receive --once` stops after one transfer. `receive --known-only` never asks about new devices.
 - `send --limit 20M` caps the rate at 20 MB per second.
 - `send --checksum` compares contents even if size and time match.
-- `--json` writes one event per line for scripts.
+- `--json` writes one event per line for scripts. [docs/json.md](docs/json.md) lists the events.
 
 The exit status is 0 when everything arrived or was already there, 1 when something did not, 2 for
 wrong usage, 3 for a failed connection, 4 for a device that is not trusted, 5 for a local error and
